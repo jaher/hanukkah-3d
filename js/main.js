@@ -11,18 +11,18 @@
 
 import * as THREE from 'three';
 import { OrbitControls } from 'three/addons/controls/OrbitControls.js';
-import { GatedAssetLoader } from './asset-loader.js?v=20261128-1';
-import { computeHanukkahNight, getHanukkahSchedule, isShabbatForSelection, resolveHanukkahSeasonYear } from './hanukkah-calendar.js?v=20261128-1';
-import { CandleFlameRig } from './flames.js?v=20261128-1';
-import { createWinterNightExterior } from './winter-window.js?v=20261128-1';
-import { HanukkahMusicPlayer } from './hanukkah-music.js?v=20261128-1';
-import { RoomSoundEffects } from './sfx.js?v=20261128-1';
-import { GeltCoinPhysics } from './coin-physics.js?v=20261128-1';
-import { ChallahClothCover } from './phys-cloth.js?v=20261128-1';
-import { VelvetCurtainPanel } from './curtain-cloth.js?v=20261128-1';
-import { MatchStrikeEffect } from './match-strike.js?v=20261128-1';
+import { GatedAssetLoader } from './asset-loader.js?v=20261128-2';
+import { computeHanukkahNight, getHanukkahSchedule, isShabbatForSelection, resolveHanukkahSeasonYear } from './hanukkah-calendar.js?v=20261128-2';
+import { CandleFlameRig } from './flames.js?v=20261128-2';
+import { createWinterNightExterior } from './winter-window.js?v=20261128-2';
+import { HanukkahMusicPlayer } from './hanukkah-music.js?v=20261128-2';
+import { RoomSoundEffects } from './sfx.js?v=20261128-2';
+import { GeltCoinPhysics } from './coin-physics.js?v=20261128-2';
+import { ChallahClothCover } from './phys-cloth.js?v=20261128-2';
+import { VelvetCurtainPanel } from './curtain-cloth.js?v=20261128-2';
+import { MatchStrikeEffect } from './match-strike.js?v=20261128-2';
 
-const ASSET_VERSION = '20261128-1';
+const ASSET_VERSION = '20261128-2';
 const vUrl = (path) => `${path}?v=${ASSET_VERSION}`;
 
 // Exact world heights matching Blender exports (1 unit = 1 meter)
@@ -943,12 +943,18 @@ class HanukkahApp {
     });
     this.registerInteractive(challah, 'challah');
 
-    // Hanukkah Candle Box + Spare Twisted Candles + Wooden Matches (clickable lightning-fast match strike!)
+    // Hanukkah Matchbox (hollow sleeve + sliding drawer with interior matches + spare candles)
     const candleBox = enableShadows(assets.models.candle_box.scene, 1.05);
     candleBox.position.set(-0.67, TABLE_Y, -0.08);
     candleBox.rotation.y = 0.38;
     this.candleBoxRoot = candleBox;
-    this.matchStrike = new MatchStrikeEffect(candleBox);
+    this.matchStrike = new MatchStrikeEffect(candleBox, {
+      onDrawerSlide: (isOpen) => this.sfx.playMatchboxSlide(isOpen),
+      onStrike: () => {
+        this.sfx.playMatchStrike();
+        this.flameRig.flareFlame(null);
+      },
+    });
     this.registerInteractive(candleBox, 'candle_box');
     this.scene.add(candleBox);
 
@@ -1646,9 +1652,7 @@ class HanukkahApp {
       }
       case 'candle_box':
         if (this.matchStrike) this.matchStrike.trigger();
-        this.sfx.playMatchStrike();
-        this.flameRig.flareFlame(null);
-        this.showActionToast('🔥', 'Match Struck!', 'A bright lightning-fast flash as the match catches fire and flares the candles');
+        this.showActionToast('🔥', 'Matchbox Opened & Struck!', 'The drawer slides open, a match strikes with a lightning-fast flash, and catches fire');
         break;
       case 'votive':
         this.sfx.playFlameWhoosh(false);

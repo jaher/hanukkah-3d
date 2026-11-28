@@ -30,7 +30,7 @@ export class RoomSoundEffects {
   /** Pre-fetch the real male "L'chaim!" recording (assets/audio/lchaim.wav) so toast playback is instantaneous! */
   preloadLchaimAudio() {
     if (typeof fetch !== 'function') return;
-    this.lchaimRawPromise = fetch('assets/audio/lchaim.wav?v=20261128-1')
+    this.lchaimRawPromise = fetch('assets/audio/lchaim.wav?v=20261128-2')
       .then((res) => (res.ok ? res.arrayBuffer() : null))
       .catch(() => null);
   }
@@ -38,7 +38,7 @@ export class RoomSoundEffects {
   /** Pre-fetch the real voice clip of the Lubavitcher Rebbe (assets/audio/rebbe_speech.mp3). */
   preloadRebbeSpeech() {
     if (typeof fetch !== 'function') return;
-    this.rebbeRawPromise = fetch('assets/audio/rebbe_speech.mp3?v=20261128-1')
+    this.rebbeRawPromise = fetch('assets/audio/rebbe_speech.mp3?v=20261128-2')
       .then((res) => (res.ok ? res.arrayBuffer() : null))
       .catch(() => null);
   }
@@ -385,6 +385,32 @@ export class RoomSoundEffects {
     flareBp.connect(flareGain);
     flareGain.connect(ctx.destination);
     flare.start(now + 0.042);
+  }
+
+  /** Crisp cardboard matchbox drawer slide (opening or closing). */
+  playMatchboxSlide(opening = true) {
+    const ctx = this.ensureContext();
+    if (!ctx) return;
+    const now = ctx.currentTime;
+    const dur = opening ? 0.28 : 0.24;
+    const src = ctx.createBufferSource();
+    src.buffer = this.makeNoiseBuffer(ctx, dur);
+
+    const bp = ctx.createBiquadFilter();
+    bp.type = 'bandpass';
+    bp.frequency.setValueAtTime(opening ? 950 : 1250, now);
+    bp.frequency.exponentialRampToValueAtTime(opening ? 1550 : 780, now + dur);
+    bp.Q.value = 1.6;
+
+    const g = ctx.createGain();
+    g.gain.setValueAtTime(0.0001, now);
+    g.gain.linearRampToValueAtTime(0.09, now + 0.04);
+    g.gain.exponentialRampToValueAtTime(0.0001, now + dur);
+
+    src.connect(bp);
+    bp.connect(g);
+    g.connect(ctx.destination);
+    src.start(now);
   }
 
   /** Soft wooden spin launch click for dreidels. */

@@ -848,77 +848,220 @@ def build_table_accents_and_stars():
     join_objects(v_parts, "Votive_Holder")
     export_glb(os.path.join(MODELS_DIR, "votive.glb"))
 
-    # --- B. Hanukkah Candle Box + Spare Candles + Matches (candle_box.glb) ---
-    reset_scene()
-    mat_box = make_pbr_material(
-        "CandleBoxCard",
-        metallic=0.02,
-        roughness=0.45,
-        color_tex_path=os.path.join(TEXTURES_DIR, "candle_box_albedo.jpg"),
-    )
-    mat_wax_b = make_pbr_material("SpareBlueWax", base_color=(0.14, 0.34, 0.78, 1.0), roughness=0.35)
-    mat_wax_w = make_pbr_material("SpareWhiteWax", base_color=(0.95, 0.94, 0.90, 1.0), roughness=0.35)
-    mat_match_w = make_pbr_material("MatchWood", base_color=(0.76, 0.60, 0.38, 1.0), roughness=0.72)
-    mat_match_tip = make_pbr_material("MatchTip", base_color=(0.68, 0.14, 0.12, 1.0), roughness=0.55)
+    # --- B. Articulated Hanukkah Matchbox (hollow sleeve + sliding drawer + interior matches + spare candles) ---
+    build_matchbox()
+    build_stars()
 
-    cb_parts = []
-    # Rectangular candle box (0.125 x 0.068 x 0.024 m)
+
+def _make_box_mesh(name, x0, x1, y0, y1, z0, z1, mat, uv_top_rect=None):
+    """Create a crisp axis-aligned box mesh with optional top-face UV projection."""
     bm = bmesh.new()
     bmesh.ops.create_cube(bm, size=1.0)
+    sx, sy, sz = (x1 - x0), (y1 - y0), (z1 - z0)
+    cx, cy, cz = 0.5 * (x0 + x1), 0.5 * (y0 + y1), 0.5 * (z0 + z1)
     for v in bm.verts:
-        v.co.x *= 0.125
-        v.co.y *= 0.068
-        v.co.z = (v.co.z + 0.5) * 0.024
+        v.co.x = cx + v.co.x * sx
+        v.co.y = cy + v.co.y * sy
+        v.co.z = cz + v.co.z * sz
     uv_l = bm.loops.layers.uv.new("UVMap")
     for f in bm.faces:
         for loop in f.loops:
             v = loop.vert.co
-            loop[uv_l].uv = (0.5 + v.x / 0.13, 0.5 + v.y / 0.072)
-    mb = bpy.data.meshes.new("CandleBox")
-    bm.to_mesh(mb)
+            if uv_top_rect is not None:
+                ux0, ux1, uy0, uy1 = uv_top_rect
+                loop[uv_l].uv = ((v.x - ux0) / (ux1 - ux0), (v.y - uy0) / (uy1 - uy0))
+            else:
+                loop[uv_l].uv = (0.5 + v.x * 4.0, 0.5 + v.y * 4.0)
+    mesh = bpy.data.meshes.new(name)
+    bm.to_mesh(mesh)
     bm.free()
-    bobj = bpy.data.objects.new("CandleBox", mb)
-    bpy.context.collection.objects.link(bobj)
-    bobj.data.materials.append(mat_box)
-    cb_parts.append(bobj)
+    obj = bpy.data.objects.new(name, mesh)
+    bpy.context.collection.objects.link(obj)
+    obj.data.materials.append(mat)
+    return obj
 
-    # 3 spare twisted Hanukkah candles resting casually beside the box
-    for idx, (sx, sy, rot_z, mat) in enumerate([
-        (0.010, -0.048, 0.18, mat_wax_b),
-        (0.004, -0.062, -0.06, mat_wax_w),
-        (-0.008, -0.055, 0.09, mat_wax_b),
+
+def _make_single_match_meshes(prefix, length, mat_wood, mat_tip, tip_at_origin=False):
+    """Create a sturdy birchwood safety matchstick + plump crimson phosphorus head.
+    If tip_at_origin=True, the match head sits at local (0, 0, 0) and shaft extends along -X.
+    """
+    half_w = 0.00145  # 2.9 mm square birchwood splint — crisp and readable!
+    x_tip = 0.0 if tip_at_origin else length
+    x_tail = -length if tip_at_origin else 0.0
+
+    stick = _make_box_mesh(
+        f"{prefix}_Stick",
+        x_tail, x_tip - 0.0015,
+        -half_w, half_w,
+        -half_w, half_w,
+        mat_wood,
+    )
+
+    bm_t = bmesh.new()
+    bmesh.ops.create_uvsphere(bm_t, u_segments=14, v_segments=10, radius=0.0029)
+    for v in bm_t.verts:
+        v.co.x = v.co.x * 1.55 + x_tip
+        v.co.y = v.co.y * 1.02
+        v.co.z = v.co.z * 1.02
+    uv_l = bm_t.loops.layers.uv.new("UVMap")
+    for f in bm_t.faces:
+        for loop in f.loops:
+            loop[uv_l].uv = (0.5, 0.5)
+    m_tip = bpy.data.meshes.new(f"{prefix}_Head")
+    bm_t.to_mesh(m_tip)
+    bm_t.free()
+    head = bpy.data.objects.new(f"{prefix}_Head", m_tip)
+    bpy.context.collection.objects.link(head)
+    head.data.materials.append(mat_tip)
+    set_smooth(head)
+    return [stick, head]
+
+
+def build_matchbox():
+    """Build articulated Hanukkah matchbox (candle_box.glb):
+    - Matchbox_Sleeve: hollow 4-walled outer sleeve with Hanukkah artwork on top + dark-brown striker strips on sides
+    - Matchbox_Drawer: inner open-top kraft cardboard tray filled with 2 neat rows of wooden matches & plump red heads
+    - Matchbox_HeroMatch: single hero match nestled in top row slot 3 (tip at local origin) that slides out & lights up
+    - Spare_Candles: 3 spare twisted blue/white Hanukkah candles resting cleanly in front (NO loose outside matchsticks!)
+    """
+    reset_scene()
+
+    mat_box_top = make_pbr_material(
+        "CandleBoxCard",
+        metallic=0.02,
+        roughness=0.44,
+        color_tex_path=os.path.join(TEXTURES_DIR, "candle_box_albedo.jpg"),
+    )
+    mat_sleeve_blue = make_pbr_material(
+        "MatchboxSleeveBlue",
+        base_color=(0.085, 0.21, 0.50, 1.0),
+        metallic=0.02,
+        roughness=0.46,
+    )
+    mat_striker = make_pbr_material(
+        "MatchboxStrikerStrip",
+        base_color=(0.082, 0.020, 0.014, 1.0),
+        metallic=0.0,
+        roughness=0.92,
+    )
+    mat_kraft = make_pbr_material(
+        "MatchboxKraftDrawer",
+        base_color=(0.48, 0.33, 0.16, 1.0),
+        metallic=0.0,
+        roughness=0.82,
+    )
+    mat_drawer_end = make_pbr_material(
+        "MatchboxDrawerEndCap",
+        base_color=(0.06, 0.15, 0.42, 1.0),
+        metallic=0.02,
+        roughness=0.48,
+    )
+    mat_wax_b = make_pbr_material("SpareBlueWax", base_color=(0.14, 0.34, 0.78, 1.0), roughness=0.35)
+    mat_wax_w = make_pbr_material("SpareWhiteWax", base_color=(0.95, 0.94, 0.90, 1.0), roughness=0.35)
+    mat_match_wood = make_pbr_material("MatchWood", base_color=(0.68, 0.49, 0.24, 1.0), roughness=0.72)
+    mat_match_tip = make_pbr_material("MatchTipCrimson", base_color=(0.46, 0.016, 0.012, 1.0), roughness=0.42)
+    mat_hero_tip = make_pbr_material("HeroMatchTipCrimson", base_color=(0.48, 0.016, 0.012, 1.0), roughness=0.40)
+
+    # --- 1. Hollow Outer Sleeve (0.126 x 0.068 x 0.026 m, open at -X and +X!) ---
+    sx = 0.063
+    sy = 0.034
+    sh = 0.026
+    ts = 0.0018  # cardboard sleeve wall thickness
+    sleeve_parts = [
+        # Top printed panel with Hanukkah artwork
+        _make_box_mesh("Sleeve_Top", -sx, sx, -sy, sy, sh - ts, sh, mat_box_top, uv_top_rect=(-sx, sx, -sy, sy)),
+        # Bottom panel
+        _make_box_mesh("Sleeve_Bottom", -sx, sx, -sy, sy, 0.0, ts, mat_sleeve_blue),
+        # Front (-Y -> +Z in Three.js) & Back (+Y) royal-blue side walls
+        _make_box_mesh("Sleeve_FrontWall", -sx, sx, -sy, -sy + ts, ts, sh - ts, mat_sleeve_blue),
+        _make_box_mesh("Sleeve_BackWall", -sx, sx, sy - ts, sy, ts, sh - ts, mat_sleeve_blue),
+        # Classic dark reddish-brown phosphorus striker strips inset along front & back walls!
+        _make_box_mesh("Sleeve_StrikerFront", -sx + 0.003, sx - 0.003, -sy - 0.0003, -sy + 0.0002, 0.0046, sh - 0.0046, mat_striker),
+        _make_box_mesh("Sleeve_StrikerBack", -sx + 0.003, sx - 0.003, sy - 0.0002, sy + 0.0003, 0.0046, sh - 0.0046, mat_striker),
+    ]
+    sleeve = join_objects(sleeve_parts, "Matchbox_Sleeve")
+
+    # --- 2. Inner Open-Top Sliding Drawer (snug fit inside hollow sleeve) + Row of Interior Matches ---
+    dx = 0.0615
+    dy = 0.0316
+    dz0 = 0.0021
+    dz1 = 0.0238
+    td = 0.0016  # kraft tray wall thickness
+
+    drawer_parts = [
+        # Kraft cardboard tray floor
+        _make_box_mesh("Drawer_Floor", -dx, dx, -dy, dy, dz0, dz0 + td, mat_kraft),
+        # Front & back side walls
+        _make_box_mesh("Drawer_FrontWall", -dx, dx, -dy, -dy + td, dz0 + td, dz1, mat_kraft),
+        _make_box_mesh("Drawer_BackWall", -dx, dx, dy - td, dy, dz0 + td, dz1, mat_kraft),
+        # Left (-X) inner end wall & Right (+X) outer pull-tab end wall
+        _make_box_mesh("Drawer_LeftWall", -dx, -dx + td, -dy + td, dy - td, dz0 + td, dz1, mat_kraft),
+        _make_box_mesh("Drawer_RightWallInner", dx - td, dx - 0.0004, -dy + td, dy - td, dz0 + td, dz1, mat_kraft),
+        _make_box_mesh("Drawer_RightEndCap", dx - 0.0004, dx + 0.0004, -dy, dy, dz0, dz1, mat_drawer_end),
+    ]
+
+    # Pack 2 neat, richly readable layers of wooden safety matches inside the drawer!
+    # All match heads face +X (the opening end) so sliding the drawer open reveals a crisp row of red match heads!
+    rng = random.Random(2518)
+    match_len = 0.094  # sturdy 9.4 cm Hanukkah safety matches filling the drawer cleanly!
+    base_tip_x = 0.0505  # right behind the +X drawer end wall (dx - td = 0.0599, leaving clean 5mm head clearance)
+
+    # Bottom layer: 9 matches nestled on the kraft floor
+    for i in range(9):
+        my = -0.0244 + i * (0.0488 / 8.0)
+        mz = dz0 + td + 0.0034
+        mx_tip = base_tip_x - 0.0022 + rng.uniform(-0.0014, 0.0014)
+        yaw = rng.uniform(-0.022, 0.022)
+        parts = _make_single_match_meshes(f"DrawerMatchBot_{i}", match_len, mat_match_wood, mat_match_tip, tip_at_origin=True)
+        for p in parts:
+            p.location = (mx_tip, my, mz)
+            p.rotation_euler = (0.0, 0.0, yaw)
+        drawer_parts.extend(parts)
+
+    # Top layer: 9 matches — slot 3 is the animated Matchbox_HeroMatch (exported separately so it slides out!)
+    hero_slot = 3
+    hero_rest_pos = None
+    for i in range(9):
+        my = -0.0248 + i * (0.0496 / 8.0)
+        mz = dz0 + td + 0.0112
+        if i == hero_slot:
+            hero_rest_pos = (base_tip_x + 0.0005, my, mz + 0.0008)
+            continue
+        mx_tip = base_tip_x + rng.uniform(-0.0014, 0.0014)
+        yaw = rng.uniform(-0.018, 0.018)
+        parts = _make_single_match_meshes(f"DrawerMatchTop_{i}", match_len, mat_match_wood, mat_match_tip, tip_at_origin=True)
+        for p in parts:
+            p.location = (mx_tip, my, mz)
+            p.rotation_euler = (0.0, 0.0, yaw)
+        drawer_parts.extend(parts)
+
+    drawer = join_objects(drawer_parts, "Matchbox_Drawer")
+
+    # --- 3. Animated Hero Match (separate named mesh, local origin right at its crimson match head!) ---
+    hero_parts = _make_single_match_meshes("HeroMatch", match_len, mat_match_wood, mat_hero_tip, tip_at_origin=True)
+    hero_match = join_objects(hero_parts, "Matchbox_HeroMatch")
+    hero_match.location = hero_rest_pos
+
+    # --- 4. 3 Spare Twisted Hanukkah Candles resting casually in front of the box (NO loose outside matches!) ---
+    candle_parts = []
+    for idx, (cx_s, cy_s, rot_z, mat) in enumerate([
+        (0.008, -0.050, 0.16, mat_wax_b),
+        (0.002, -0.064, -0.05, mat_wax_w),
+        (-0.010, -0.057, 0.08, mat_wax_b),
     ]):
         pts = [Vector((-0.052, 0.0, 0.0052)), Vector((0.052, 0.0, 0.0048))]
         c_sp = create_tube_along_points(f"SpareCandle_{idx}", pts, radii=[0.0052, 0.0045], radial_segs=16, mat=mat)
-        c_sp.location = (sx, sy, 0.0)
+        c_sp.location = (cx_s, cy_s, 0.0)
         c_sp.rotation_euler = (0.0, 0.0, rot_z)
-        cb_parts.append(c_sp)
+        candle_parts.append(c_sp)
+    join_objects(candle_parts, "Spare_Candles")
 
-    # 2 wooden matches resting nearby
-    for idx, (mx, my, rz) in enumerate([(0.088, -0.015, 0.42), (0.098, -0.028, -0.25)]):
-        m_stick = create_tube_along_points(f"MatchStick_{idx}", [(-0.024, 0, 0.0014), (0.022, 0, 0.0014)], radii=0.0013, radial_segs=6, mat=mat_match_w)
-        m_stick.location = (mx, my, 0.0)
-        m_stick.rotation_euler = (0, 0, rz)
-        cb_parts.append(m_stick)
-        bm_t = bmesh.new()
-        bmesh.ops.create_uvsphere(bm_t, u_segments=8, v_segments=6, radius=0.0022)
-        for v in bm_t.verts:
-            v.co.x *= 1.4
-            v.co.x += 0.023
-            v.co.z += 0.0016
-        mt = bpy.data.meshes.new(f"MatchHead_{idx}")
-        bm_t.to_mesh(mt)
-        bm_t.free()
-        to = bpy.data.objects.new(f"MatchHead_{idx}", mt)
-        bpy.context.collection.objects.link(to)
-        to.location = (mx, my, 0.0)
-        to.rotation_euler = (0, 0, rz)
-        to.data.materials.append(mat_match_tip)
-        cb_parts.append(to)
-
-    join_objects(cb_parts, "Candle_Box_Set")
+    # Export keeping Matchbox_Sleeve, Matchbox_Drawer, Matchbox_HeroMatch, and Spare_Candles separate!
     export_glb(os.path.join(MODELS_DIR, "candle_box.glb"))
+    print(f"Exported articulated candle_box.glb (hero_rest_pos Blender={hero_rest_pos})")
 
+
+def build_stars():
     # --- C. Ornate Brushed-Silver & Cobalt Star of David Wall Medallion (star_wall.glb) ---
     reset_scene()
     mat_silver = make_pbr_material("StarWallSilver", base_color=(0.92, 0.94, 0.97, 1.0), metallic=0.96, roughness=0.18)
@@ -1408,6 +1551,9 @@ def build_latkes():
 
 
 def main():
+    if "--only-matchbox" in sys.argv:
+        build_matchbox()
+        return
     build_sufganiyot()
     build_latkes()
     build_kiddush_cup()
