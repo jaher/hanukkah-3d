@@ -11,17 +11,18 @@
 
 import * as THREE from 'three';
 import { OrbitControls } from 'three/addons/controls/OrbitControls.js';
-import { GatedAssetLoader } from './asset-loader.js?v=20261127-7';
-import { computeHanukkahNight, getHanukkahSchedule, isShabbatForSelection, resolveHanukkahSeasonYear } from './hanukkah-calendar.js?v=20261127-7';
-import { CandleFlameRig } from './flames.js?v=20261127-7';
-import { createWinterNightExterior } from './winter-window.js?v=20261127-7';
-import { HanukkahMusicPlayer } from './hanukkah-music.js?v=20261127-7';
-import { RoomSoundEffects } from './sfx.js?v=20261127-7';
-import { GeltCoinPhysics } from './coin-physics.js?v=20261127-7';
-import { ChallahClothCover } from './phys-cloth.js?v=20261127-7';
-import { VelvetCurtainPanel } from './curtain-cloth.js?v=20261127-7';
+import { GatedAssetLoader } from './asset-loader.js?v=20261128-1';
+import { computeHanukkahNight, getHanukkahSchedule, isShabbatForSelection, resolveHanukkahSeasonYear } from './hanukkah-calendar.js?v=20261128-1';
+import { CandleFlameRig } from './flames.js?v=20261128-1';
+import { createWinterNightExterior } from './winter-window.js?v=20261128-1';
+import { HanukkahMusicPlayer } from './hanukkah-music.js?v=20261128-1';
+import { RoomSoundEffects } from './sfx.js?v=20261128-1';
+import { GeltCoinPhysics } from './coin-physics.js?v=20261128-1';
+import { ChallahClothCover } from './phys-cloth.js?v=20261128-1';
+import { VelvetCurtainPanel } from './curtain-cloth.js?v=20261128-1';
+import { MatchStrikeEffect } from './match-strike.js?v=20261128-1';
 
-const ASSET_VERSION = '20261127-7';
+const ASSET_VERSION = '20261128-1';
 const vUrl = (path) => `${path}?v=${ASSET_VERSION}`;
 
 // Exact world heights matching Blender exports (1 unit = 1 meter)
@@ -239,7 +240,7 @@ class HanukkahApp {
     this.tableLightmapMats = [];
     this.lampShadeMaterials = [];
     this.rebbeSpeechActive = false;
-    this.candleBoxAnim = 0;
+    this.matchStrike = null;
     this.candleBoxRoot = null;
     this.interactiveRegistry = []; // [{ root, type, data }]
 
@@ -434,7 +435,19 @@ class HanukkahApp {
     });
     this.controls.update();
 
-    // 4. Room Shell + Cycles GI/AO Lightmap + Live Interactive Velvet Curtains
+    // 4. Room Shell + Cycles GI/AO Lightmap (explicitly bound to UV channel 1 = TEXCOORD_1!) + Live Interactive Velvet Curtains
+    if (assets.textures.room_lightmap) {
+      assets.textures.room_lightmap.channel = 1;
+      assets.textures.room_lightmap.wrapS = THREE.ClampToEdgeWrapping;
+      assets.textures.room_lightmap.wrapT = THREE.ClampToEdgeWrapping;
+      assets.textures.room_lightmap.needsUpdate = true;
+    }
+    if (assets.textures.table_lightmap) {
+      assets.textures.table_lightmap.channel = 1;
+      assets.textures.table_lightmap.wrapS = THREE.ClampToEdgeWrapping;
+      assets.textures.table_lightmap.wrapT = THREE.ClampToEdgeWrapping;
+      assets.textures.table_lightmap.needsUpdate = true;
+    }
     const roomRoot = assets.models.room.scene;
     let curtainFabricMat = null;
     let curtainTieMat = null;
@@ -930,11 +943,12 @@ class HanukkahApp {
     });
     this.registerInteractive(challah, 'challah');
 
-    // Hanukkah Candle Box + Spare Twisted Candles + Wooden Matches (clickable match strike!)
+    // Hanukkah Candle Box + Spare Twisted Candles + Wooden Matches (clickable lightning-fast match strike!)
     const candleBox = enableShadows(assets.models.candle_box.scene, 1.05);
     candleBox.position.set(-0.67, TABLE_Y, -0.08);
     candleBox.rotation.y = 0.38;
     this.candleBoxRoot = candleBox;
+    this.matchStrike = new MatchStrikeEffect(candleBox);
     this.registerInteractive(candleBox, 'candle_box');
     this.scene.add(candleBox);
 
@@ -1631,10 +1645,10 @@ class HanukkahApp {
         break;
       }
       case 'candle_box':
-        this.candleBoxAnim = 0.45;
-        this.sfx.playFlameWhoosh(true);
+        if (this.matchStrike) this.matchStrike.trigger();
+        this.sfx.playMatchStrike();
         this.flameRig.flareFlame(null);
-        this.showActionToast('🔥', 'Hanukkah Candles & Matches', 'Fresh match struck — all flames flare brightly!');
+        this.showActionToast('🔥', 'Match Struck!', 'A bright lightning-fast flash as the match catches fire and flares the candles');
         break;
       case 'votive':
         this.sfx.playFlameWhoosh(false);
@@ -2047,10 +2061,22 @@ class HanukkahApp {
     const collectiveCandlelit = totalLitEnergy > 0.01 ? 0.95 + totalLitEnergy * 0.62 : 0.0;
     this.lights.menorahLight.intensity = collectiveOn * on + collectiveCandlelit * off;
 
-    // Warm tabletop diffuse firelight bounce active only in candlelight-only mode
+    // Warm tabletop diffuse firelight bounce (or blinding lightning-fast match strike flash when striking!)
+    if (this.matchStrike) {
+      this.matchStrike.update(dt);
+    }
     if (this.lights.candleBounceLight) {
-      this.lights.candleBounceLight.position.set(litCenterX * 0.45, RUNNER_Y + 0.18, -0.15);
-      this.lights.candleBounceLight.intensity = off * (0.42 * shamashFlicker + totalLitEnergy * 0.14);
+      if (this.matchStrike && this.matchStrike.active && (this.matchStrike.flashEnv > 0.01 || this.matchStrike.flameEnv > 0.01)) {
+        const fEnv = this.matchStrike.flashEnv;
+        const flEnv = this.matchStrike.flameEnv;
+        this.lights.candleBounceLight.position.copy(this.matchStrike.worldTipPos);
+        this.lights.candleBounceLight.color.setHex(0xff881c).lerp(new THREE.Color(0xffe9b0), fEnv);
+        this.lights.candleBounceLight.intensity = 5.5 * fEnv + 1.45 * flEnv;
+      } else {
+        this.lights.candleBounceLight.position.set(litCenterX * 0.45, RUNNER_Y + 0.18, -0.15);
+        this.lights.candleBounceLight.color.setHex(0xff7d1e);
+        this.lights.candleBounceLight.intensity = off * (0.42 * shamashFlicker + totalLitEnergy * 0.14);
+      }
     }
 
     // Crisp specular key light turns into subtle warm candle glint when electric lights are off
@@ -2197,12 +2223,6 @@ class HanukkahApp {
       const p = 1.0 - this.starWallSpin / 1.2;
       const ease = 1.0 - Math.pow(1.0 - p, 3.0);
       this.starWallR.rotation.z = ease * (Math.PI / 3.0); // 60 deg hexagram symmetry!
-    }
-    // Candle box playful nudge
-    if (this.candleBoxAnim > 0 && this.candleBoxRoot) {
-      this.candleBoxAnim = Math.max(0, this.candleBoxAnim - dt);
-      const u = this.candleBoxAnim / 0.45;
-      this.candleBoxRoot.position.y = TABLE_Y + 0.008 * Math.sin(u * Math.PI);
     }
     // Live real-fabric velvet curtains (sliding rings, tieback cord wrap/release, spring-damper cloth lag!)
     if (this.curtainPanels && this.curtainPanels.length) {

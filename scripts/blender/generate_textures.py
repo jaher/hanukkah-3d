@@ -916,6 +916,42 @@ def generate_latkes_textures():
     save_height_as_normal_map(ah_img.filter(ImageFilter.GaussianBlur(1.2)), "applesauce_normal.png", strength=2.6)
 
 
+def _periodic_pink_noise(size, seed, power=1.55, f_min=2.0, f_max=48.0):
+    """Generate a mathematically 100% seamless periodic 2D noise field via FFT (zero tile edges or squares!)."""
+    rng = np.random.default_rng(seed)
+    phase = rng.uniform(0.0, 2.0 * np.pi, (size, size)).astype(np.float32)
+    fx = np.fft.fftfreq(size) * size
+    fy = np.fft.fftfreq(size) * size
+    FX, FY = np.meshgrid(fx, fy)
+    freq = np.sqrt(FX * FX + FY * FY)
+    amp = np.where((freq >= f_min) & (freq <= f_max), 1.0 / np.power(np.maximum(freq, 1.0), power), 0.0)
+    spec = amp * np.exp(1j * phase)
+    field = np.fft.ifft2(spec).real.astype(np.float32)
+    field -= field.mean()
+    field /= (field.std() + 1e-6)
+    return field
+
+
+def generate_wall_and_molding_textures():
+    """Generate 100% seamless fine Venetian plaster & satin-enamel millwork PBR maps (zero tiling squares!)."""
+    sz = 512
+    # 1. Fine hand-troweled matte plaster (soft organic micro-grain, zero visible repetition)
+    p_broad = _periodic_pink_noise(sz, seed=9101, power=1.65, f_min=2.0, f_max=22.0)
+    p_fine = _periodic_pink_noise(sz, seed=9102, power=1.20, f_min=18.0, f_max=110.0)
+    p_height = np.clip(0.5 + 0.14 * p_broad + 0.06 * p_fine, 0.0, 1.0)
+    p_rough = np.clip(0.84 + 0.035 * p_broad + 0.018 * p_fine, 0.74, 0.94)
+    save_height_as_normal_map(Image.fromarray((p_height * 255).astype(np.uint8)), "wall_plaster_normal.png", strength=0.85)
+    save_img(Image.fromarray((p_rough * 255).astype(np.uint8)), "wall_plaster_rough.jpg", quality=90)
+
+    # 2. Silky satin-painted architectural woodwork / moldings (ultra-fine lacquer micro-sheen, zero squares!)
+    m_broad = _periodic_pink_noise(sz, seed=9201, power=1.80, f_min=2.0, f_max=16.0)
+    m_fine = _periodic_pink_noise(sz, seed=9202, power=1.35, f_min=16.0, f_max=90.0)
+    m_height = np.clip(0.5 + 0.05 * m_broad + 0.025 * m_fine, 0.0, 1.0)
+    m_rough = np.clip(0.37 + 0.022 * m_broad + 0.012 * m_fine, 0.30, 0.45)
+    save_height_as_normal_map(Image.fromarray((m_height * 255).astype(np.uint8)), "molding_satin_normal.png", strength=0.35)
+    save_img(Image.fromarray((m_rough * 255).astype(np.uint8)), "molding_satin_rough.jpg", quality=90)
+
+
 def main():
     generate_wood_textures()
     generate_textile_textures()
@@ -923,6 +959,7 @@ def main():
     generate_dreidel_and_gelt_textures()
     generate_food_and_ceramic_textures()
     generate_latkes_textures()
+    generate_wall_and_molding_textures()
     generate_carved_silver_textures()
     # Preserve the photorealistic winter_night_backdrop.jpg if already installed
     if not os.path.exists(os.path.join(TEXTURES_DIR, "winter_night_backdrop.jpg")):

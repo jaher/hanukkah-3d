@@ -30,7 +30,7 @@ export class RoomSoundEffects {
   /** Pre-fetch the real male "L'chaim!" recording (assets/audio/lchaim.wav) so toast playback is instantaneous! */
   preloadLchaimAudio() {
     if (typeof fetch !== 'function') return;
-    this.lchaimRawPromise = fetch('assets/audio/lchaim.wav?v=20261127-7')
+    this.lchaimRawPromise = fetch('assets/audio/lchaim.wav?v=20261128-1')
       .then((res) => (res.ok ? res.arrayBuffer() : null))
       .catch(() => null);
   }
@@ -38,7 +38,7 @@ export class RoomSoundEffects {
   /** Pre-fetch the real voice clip of the Lubavitcher Rebbe (assets/audio/rebbe_speech.mp3). */
   preloadRebbeSpeech() {
     if (typeof fetch !== 'function') return;
-    this.rebbeRawPromise = fetch('assets/audio/rebbe_speech.mp3?v=20261127-7')
+    this.rebbeRawPromise = fetch('assets/audio/rebbe_speech.mp3?v=20261128-1')
       .then((res) => (res.ok ? res.arrayBuffer() : null))
       .catch(() => null);
   }
@@ -343,6 +343,48 @@ export class RoomSoundEffects {
     bp.connect(g);
     g.connect(ctx.destination);
     src.start(now);
+  }
+
+  /** Crisp, lightning-fast match strike: gritty striker scrape -> explosive sulfur ignition burst! */
+  playMatchStrike() {
+    const ctx = this.ensureContext();
+    if (!ctx) return;
+    const now = ctx.currentTime;
+
+    // 1. Sharp gritty sandpaper scrape (0.00s -> 0.065s)
+    const scrape = ctx.createBufferSource();
+    scrape.buffer = this.makeNoiseBuffer(ctx, 0.08);
+    const scrapeBp = ctx.createBiquadFilter();
+    scrapeBp.type = 'bandpass';
+    scrapeBp.frequency.setValueAtTime(3200, now);
+    scrapeBp.frequency.exponentialRampToValueAtTime(5600, now + 0.06);
+    scrapeBp.Q.value = 1.6;
+    const scrapeGain = ctx.createGain();
+    scrapeGain.gain.setValueAtTime(0.001, now);
+    scrapeGain.gain.linearRampToValueAtTime(0.28, now + 0.015);
+    scrapeGain.gain.exponentialRampToValueAtTime(0.0001, now + 0.07);
+    scrape.connect(scrapeBp);
+    scrapeBp.connect(scrapeGain);
+    scrapeGain.connect(ctx.destination);
+    scrape.start(now);
+
+    // 2. Explosive phosphorus ignition crackle & flare burst (0.045s -> 0.32s)
+    const flare = ctx.createBufferSource();
+    flare.buffer = this.makeNoiseBuffer(ctx, 0.32);
+    const flareBp = ctx.createBiquadFilter();
+    flareBp.type = 'bandpass';
+    flareBp.frequency.setValueAtTime(1900, now + 0.045);
+    flareBp.frequency.exponentialRampToValueAtTime(420, now + 0.30);
+    flareBp.Q.value = 0.85;
+    const flareGain = ctx.createGain();
+    flareGain.gain.setValueAtTime(0.0001, now + 0.042);
+    flareGain.gain.linearRampToValueAtTime(0.42, now + 0.056);
+    flareGain.gain.exponentialRampToValueAtTime(0.08, now + 0.14);
+    flareGain.gain.exponentialRampToValueAtTime(0.0001, now + 0.32);
+    flare.connect(flareBp);
+    flareBp.connect(flareGain);
+    flareGain.connect(ctx.destination);
+    flare.start(now + 0.042);
   }
 
   /** Soft wooden spin launch click for dreidels. */

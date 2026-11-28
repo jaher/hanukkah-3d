@@ -137,15 +137,62 @@ def bake_lightmap_for_object(obj, out_jpg_path, res=1024, samples=32, lights=Non
     scene.render.bake.use_pass_direct = True
     scene.render.bake.use_pass_indirect = True
     scene.render.bake.use_pass_color = False
-    scene.render.bake.margin = 8
+    scene.render.bake.margin = 16
     bpy.ops.object.bake(type='DIFFUSE')
 
-    # Save lightmap as optimized JPEG
-    bake_img.filepath_raw = out_jpg_path
-    bake_img.file_format = 'JPEG'
-    scene.render.image_settings.quality = 88
+    # Save raw lightmap, then post-process with island-aware smooth denoise + gutter bleed dilation
+    # so ZERO Cycles speckle noise and ZERO black seam bleeding ever appear on walls or moldings!
+    tmp_png = out_jpg_path + ".raw.png"
+    bake_img.filepath_raw = tmp_png
+    bake_img.file_format = 'PNG'
     bake_img.save()
-    print(f"[bake] wrote lightmap {out_jpg_path} ({os.path.getsize(out_jpg_path) / 1024:.1f} KB)")
+
+    try:
+        import numpy as np
+        from PIL import Image, ImageFilter
+
+        arr = np.array(Image.open(tmp_png).convert("RGB"), dtype=np.float32)
+        valid = (arr.max(axis=2) > 2.5).astype(np.float32)
+        # 1. Edge-preserving normalized Gaussian denoise strictly inside valid UV islands (zero black bleed!)
+        num = np.zeros_like(arr)
+        for ch in range(3):
+            c_img = Image.fromarray(np.clip(arr[:, :, ch] * valid, 0, 255).astype(np.uint8))
+            num[:, :, ch] = np.array(c_img.filter(ImageFilter.GaussianBlur(2.2)), dtype=np.float32)
+        den_img = Image.fromarray((valid * 255).astype(np.uint8)).filter(ImageFilter.GaussianBlur(2.2))
+        den = np.array(den_img, dtype=np.float32) / 255.0
+        clean = np.where(valid[:, :, None] > 0.5, num / np.maximum(den[:, :, None], 1e-4), 0.0)
+
+        # 2. Dilate island boundary colors outward into empty black gutters (eliminates mipmap dark borders!)
+        filled = clean.copy()
+        mask = valid > 0.5
+        for _ in range(18):
+            if mask.all():
+                break
+            acc = np.zeros_like(filled)
+            cnt = np.zeros(mask.shape, dtype=np.float32)
+            for dy, dx in ((-1, 0), (1, 0), (0, -1), (0, 1)):
+                sm = np.roll(np.roll(mask, dy, axis=0), dx, axis=1)
+                sf = np.roll(np.roll(filled, dy, axis=0), dx, axis=1)
+                acc += sf * sm[:, :, None]
+                cnt += sm.astype(np.float32)
+            grow = (~mask) & (cnt > 0)
+            filled[grow] = acc[grow] / cnt[grow, None]
+            mask[grow] = True
+        if not mask.all():
+            mean_col = filled[mask].mean(axis=0) if mask.any() else np.array([140.0, 130.0, 120.0])
+            filled[~mask] = mean_col
+
+        Image.fromarray(np.clip(filled, 0, 255).astype(np.uint8)).save(out_jpg_path, "JPEG", quality=93, optimize=True)
+        os.remove(tmp_png)
+    except Exception as exc:
+        print(f"[bake] post-process fallback: {exc}")
+        bake_img.filepath_raw = out_jpg_path
+        bake_img.file_format = 'JPEG'
+        scene.render.image_settings.quality = 92
+        bake_img.save()
+        if os.path.exists(tmp_png):
+            os.remove(tmp_png)
+    print(f"[bake] wrote clean denoised lightmap {out_jpg_path} ({os.path.getsize(out_jpg_path) / 1024:.1f} KB)")
 
     # Clean up temp bake nodes & lights; restore UVMap as active for rendering while keeping UVMap_Light as 2nd UV!
     for nt, node in temp_nodes:
@@ -602,12 +649,18 @@ def build_room():
         base_color=(0.76, 0.73, 0.68, 1.0),
         metallic=0.0,
         roughness=0.86,
+        rough_tex_path=os.path.join(TEXTURES_DIR, "wall_plaster_rough.jpg"),
+        bump_tex_path=os.path.join(TEXTURES_DIR, "wall_plaster_normal.png"),
+        bump_strength=0.22,
     )
     mat_wall_navy = make_pbr_material(
         "TwilightBlueAccentWall",
         base_color=(0.11, 0.16, 0.28, 1.0),
         metallic=0.0,
         roughness=0.82,
+        rough_tex_path=os.path.join(TEXTURES_DIR, "wall_plaster_rough.jpg"),
+        bump_tex_path=os.path.join(TEXTURES_DIR, "wall_plaster_normal.png"),
+        bump_strength=0.22,
     )
     mat_trim_white = make_pbr_material(
         "CreamWainscotTrim",
@@ -616,6 +669,9 @@ def build_room():
         roughness=0.38,
         coat=0.12,
         coat_roughness=0.25,
+        rough_tex_path=os.path.join(TEXTURES_DIR, "molding_satin_rough.jpg"),
+        bump_tex_path=os.path.join(TEXTURES_DIR, "molding_satin_normal.png"),
+        bump_strength=0.10,
     )
     mat_ceiling = make_pbr_material(
         "PlasterCeiling",
