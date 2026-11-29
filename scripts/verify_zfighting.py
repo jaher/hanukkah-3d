@@ -396,7 +396,6 @@ def is_unseen_room_exterior_backface(f):
 # Core strictly-zero-z-fight GLBs checked automatically in CI & pre-commit
 DEFAULT_AUDIT_GLBS = [
     "room.glb",
-    "gate_mezuzah.glb",
     "hanukkiah.glb",
     "challah.glb",
     "dreidel_blue.glb",

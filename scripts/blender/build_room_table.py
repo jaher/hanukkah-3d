@@ -937,7 +937,7 @@ def make_rosette_corner_block(name, cx, y_wall, cz, size, depth, mat, normal_sig
 
 def build_back_wall_door(y_back, mat_walnut, mat_recess, mat_brass, mat_silver):
     """Build an authentic 6-panel raised-panel figured walnut interior door with antique brass hardware
-    (escutcheon plate, keyhole, turned doorknob, 3 butt hinges, and tilted brass/silver mezuzah)
+    (escutcheon plate, keyhole, turned doorknob, and 3 butt hinges)
     seated cleanly inside the rear wall doorway opening at X = 0, Y = y_back (facing +Y into room).
     """
     parts = []
@@ -1033,7 +1033,6 @@ def build_back_wall_door(y_back, mat_walnut, mat_recess, mat_brass, mat_silver):
         hinge.location = (-0.436, y_front + 0.004, h_z - 0.046)
         parts.append(hinge)
 
-    # Note: Frank Meisler Gate Mezuzah (F200) is loaded as dedicated interactive GLB (gate_mezuzah.glb)
     door_obj = join_objects(parts, "BackDoor_Heirloom")
     set_smooth(door_obj, 22.0)
     return door_obj

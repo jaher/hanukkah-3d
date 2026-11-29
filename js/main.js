@@ -11,18 +11,18 @@
 
 import * as THREE from 'three';
 import { OrbitControls } from 'three/addons/controls/OrbitControls.js';
-import { GatedAssetLoader } from './asset-loader.js?v=20261129-12';
-import { computeHanukkahNight, getHanukkahSchedule, isShabbatForSelection, resolveHanukkahSeasonYear } from './hanukkah-calendar.js?v=20261129-12';
-import { CandleFlameRig } from './flames.js?v=20261129-12';
-import { createWinterNightExterior } from './winter-window.js?v=20261129-12';
-import { HanukkahMusicPlayer } from './hanukkah-music.js?v=20261129-12';
-import { RoomSoundEffects } from './sfx.js?v=20261129-12';
-import { GeltCoinPhysics } from './coin-physics.js?v=20261129-12';
-import { ChallahClothCover } from './phys-cloth.js?v=20261129-12';
-import { VelvetCurtainPanel } from './curtain-cloth.js?v=20261129-12';
-import { MatchStrikeEffect } from './match-strike.js?v=20261129-12';
+import { GatedAssetLoader } from './asset-loader.js?v=20261129-13';
+import { computeHanukkahNight, getHanukkahSchedule, isShabbatForSelection, resolveHanukkahSeasonYear } from './hanukkah-calendar.js?v=20261129-13';
+import { CandleFlameRig } from './flames.js?v=20261129-13';
+import { createWinterNightExterior } from './winter-window.js?v=20261129-13';
+import { HanukkahMusicPlayer } from './hanukkah-music.js?v=20261129-13';
+import { RoomSoundEffects } from './sfx.js?v=20261129-13';
+import { GeltCoinPhysics } from './coin-physics.js?v=20261129-13';
+import { ChallahClothCover } from './phys-cloth.js?v=20261129-13';
+import { VelvetCurtainPanel } from './curtain-cloth.js?v=20261129-13';
+import { MatchStrikeEffect } from './match-strike.js?v=20261129-13';
 
-const ASSET_VERSION = '20261129-12';
+const ASSET_VERSION = '20261129-13';
 const vUrl = (path) => `${path}?v=${ASSET_VERSION}`;
 
 // Exact world heights matching Blender exports (1 unit = 1 meter)
@@ -121,7 +121,6 @@ const ASSET_MANIFEST = [
   { key: 'star_window', type: 'glb', url: vUrl('assets/models/star_window.glb'), label: 'Window Star of David Ornament' },
   { key: 'rebbe_portrait', type: 'glb', url: vUrl('assets/models/rebbe_portrait.glb'), label: 'Framed Portrait of the Lubavitcher Rebbe' },
   { key: 'jerusalem_sphere', type: 'glb', url: vUrl('assets/models/jerusalem_sphere.glb'), label: 'Frank Meisler Jerusalem Sphere' },
-  { key: 'gate_mezuzah', type: 'glb', url: vUrl('assets/models/gate_mezuzah.glb'), label: 'Frank Meisler Gate Mezuzah' },
   { key: 'room_lightmap', type: 'texture', url: vUrl('assets/textures/room_lightmap.jpg'), label: 'Room GI/AO Lightmap', flipY: false },
   { key: 'table_lightmap', type: 'texture', url: vUrl('assets/textures/table_lightmap.jpg'), label: 'Table GI/AO Lightmap', flipY: false },
   { key: 'winter_backdrop', type: 'texture', url: vUrl('assets/textures/winter_night_backdrop.jpg'), label: 'Winter Night Sky Panorama', flipY: true },
@@ -1251,22 +1250,6 @@ class HanukkahApp {
       this.scene.add(sphereRoot);
     }
 
-    // Frank Meisler — GATE MEZUZAH (Catalog # F200, H 11.5 x W 3.7 x L 2.0 cm, visible scroll 5.5 cm)
-    // Mounted on the OUTER (hallway/approach) side of the right doorpost as you enter
-    // (shoulder height Y = 1.48 m, X = +0.506 m, Z = 2.7634 m — exact 2.0 mm proud of the hallway-side
-    // fluted casing face at Z = 2.7614 m with zero coplanar overlap):
-    // - rotation.y = 0 so the decorated front (visible Klaf scroll, raised 24K gold "Shalom", Lapis Lazuli stone)
-    //   faces OUTWARD (+Z) toward someone entering from the hallway
-    // - rotation.z = +0.36 (~20.6 deg Ashkenazi slant) so the top leans toward -X (toward the doorway opening)!
-    if (assets.models.gate_mezuzah) {
-      const mezuzahRoot = enableShadows(assets.models.gate_mezuzah.scene, 1.50);
-      mezuzahRoot.position.set(0.506, 1.48, 2.7634);
-      mezuzahRoot.rotation.set(0, 0, 0.36);
-      this.gateMezuzahRoot = mezuzahRoot;
-      this.registerInteractive(mezuzahRoot, 'mezuzah');
-      this.scene.add(mezuzahRoot);
-    }
-
     // 9. Photorealistic Dynamic Lighting Rig (Warm Candlelight + Cool Winter Moonlight)
     this.setupLighting();
 
@@ -1343,14 +1326,6 @@ class HanukkahApp {
     const rearWarmFill = new THREE.PointLight(0xffcf94, 1.15, 6.2, 1.55);
     rearWarmFill.position.set(0.0, 2.15, 1.35);
     this.scene.add(rearWarmFill);
-
-    // Localized warm hallway approach accent light on the outward-facing (+Z) Frank Meisler Gate Mezuzah
-    // (tight 1.7 m falloff aimed at the outer doorpost — zero reach into the room interior)
-    const hallwayMezuzahLight = new THREE.SpotLight(0xffe4bc, 1.45, 1.7, Math.PI * 0.34, 0.72, 1.6);
-    hallwayMezuzahLight.position.set(0.42, 1.92, 3.45);
-    hallwayMezuzahLight.target.position.set(0.506, 1.48, 2.7634);
-    this.scene.add(hallwayMezuzahLight);
-    this.scene.add(hallwayMezuzahLight.target);
 
     // Cool sapphire winter moonlight streaming physically through the snowy window onto the sill & dining table
     // (SpotLight with finite falloff so moonlight bathes the window & table without tinting the far back wall blue!)
@@ -2160,14 +2135,6 @@ class HanukkahApp {
         break;
       case 'jerusalem_sphere':
         this.toggleJerusalemSphere();
-        break;
-      case 'mezuzah':
-        this.sfx.playChime(1318.5);
-        this.showActionToast(
-          '🕍',
-          'Frank Meisler — Gate Mezuzah (F200)',
-          'Silver & 24K gold Jerusalem gateway crowned by a deep Lapis Lazuli stone, raised gold "שלום" (Shalom), and visible Shema scroll'
-        );
         break;
       case 'curtain':
         if (info.panel) {
