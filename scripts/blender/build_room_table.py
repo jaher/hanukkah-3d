@@ -1329,25 +1329,153 @@ def build_room():
         shade.location = (sx, Y_WIN - 0.14, 0.0)
         sconce_parts.append(shade)
 
-    # 10. Cozy Silver Table Lamp on the Sideboard (X = 2.48, Y = 0.85, Z = 0.822)
-    lamp_base = create_lathe_mesh(
-        "SideboardLampBase",
-        [(0.075, 0.822), (0.072, 0.838), (0.045, 0.875), (0.082, 0.96), (0.078, 1.03), (0.028, 1.09), (0.014, 1.14)],
-        36,
-        mat=mat_silver,
+    # 10. Sleek High-Resolution Sculpted Designer Table Lamp on the Sideboard (X = 2.48, Y = 0.88, Z = 0.822)
+    def _sample_catmull_profile(ctrl_pts, subs_per_seg=8):
+        """Subdivide 2D (r, z) lathe control points with Catmull-Rom spline for liquid-smooth silhouettes."""
+        n = len(ctrl_pts)
+        out = []
+        for i in range(n - 1):
+            p0 = ctrl_pts[max(0, i - 1)]
+            p1 = ctrl_pts[i]
+            p2 = ctrl_pts[i + 1]
+            p3 = ctrl_pts[min(n - 1, i + 2)]
+            steps = subs_per_seg if i < n - 2 else subs_per_seg + 1
+            for k in range(steps):
+                t = k / float(subs_per_seg)
+                t2 = t * t
+                t3 = t2 * t
+                r = 0.5 * (
+                    (2.0 * p1[0])
+                    + (-p0[0] + p2[0]) * t
+                    + (2.0 * p0[0] - 5.0 * p1[0] + 4.0 * p2[0] - p3[0]) * t2
+                    + (-p0[0] + 3.0 * p1[0] - 3.0 * p2[0] + p3[0]) * t3
+                )
+                z = 0.5 * (
+                    (2.0 * p1[1])
+                    + (-p0[1] + p2[1]) * t
+                    + (2.0 * p0[1] - 5.0 * p1[1] + 4.0 * p2[1] - p3[1]) * t2
+                    + (-p0[1] + 3.0 * p1[1] - 3.0 * p2[1] + p3[1]) * t3
+                )
+                out.append((max(0.001, r), z))
+        return out
+
+    mat_lamp_silver = make_pbr_material(
+        "LampPolishedNickel",
+        base_color=(0.91, 0.92, 0.94, 1.0),
+        metallic=0.96,
+        roughness=0.14,
+        coat=0.22,
+        coat_roughness=0.08,
     )
-    lamp_base.location = (2.48, 0.88, 0.0)
-    sconce_parts.append(lamp_base)
+    lamp_xy = (2.48, 0.88)
+
+    # A. Stepped antique-brass pedestal foot (harmonizes with sideboard brass knobs & sabot feet!)
+    foot_prof = [
+        (0.078, 0.822),
+        (0.079, 0.825),
+        (0.076, 0.830),
+        (0.071, 0.833),
+        (0.068, 0.838),
+        (0.056, 0.844),
+        (0.048, 0.850),
+        (0.046, 0.855),
+    ]
+    lamp_foot = create_lathe_mesh("SideboardLampFoot", foot_prof, segments=64, cap_bottom=True, cap_top=True, mat=mat_brass)
+    lamp_foot.location = (lamp_xy[0], lamp_xy[1], 0.0)
+    set_smooth(lamp_foot, 65.0)
+    sconce_parts.append(lamp_foot)
+
+    # B. Ultra-smooth Catmull-Rom curved silver-nickel teardrop/urn body (72 radial x 48 smooth rings -> zero facets!)
+    urn_ctrl = [
+        (0.046, 0.854),
+        (0.048, 0.870),
+        (0.064, 0.902),
+        (0.082, 0.946),
+        (0.084, 0.992),
+        (0.069, 1.036),
+        (0.042, 1.064),
+        (0.025, 1.078),
+    ]
+    urn_prof = _sample_catmull_profile(urn_ctrl, subs_per_seg=7)
+    lamp_body = create_lathe_mesh("SideboardLampBase", urn_prof, segments=72, cap_bottom=True, cap_top=True, mat=mat_lamp_silver)
+    lamp_body.location = (lamp_xy[0], lamp_xy[1], 0.0)
+    set_smooth(lamp_body, 80.0)
+    sconce_parts.append(lamp_body)
+
+    # C. Stepped antique-brass neck collar, slender stem, socket & crown finial above shade
+    neck_prof = [
+        (0.029, 1.076),
+        (0.030, 1.081),
+        (0.023, 1.086),
+        (0.015, 1.094),
+        (0.011, 1.104),
+        (0.011, 1.158),
+        (0.016, 1.164),
+        (0.016, 1.210),
+        (0.005, 1.216),
+        (0.004, 1.320),
+        (0.012, 1.323),
+        (0.007, 1.330),
+        (0.013, 1.341),
+        (0.012, 1.349),
+        (0.006, 1.355),
+        (0.001, 1.358),
+    ]
+    lamp_neck = create_lathe_mesh("SideboardLampNeck", neck_prof, segments=48, cap_bottom=True, cap_top=True, mat=mat_brass)
+    lamp_neck.location = (lamp_xy[0], lamp_xy[1], 0.0)
+    set_smooth(lamp_neck, 65.0)
+    sconce_parts.append(lamp_neck)
+
+    # Delicate brass pull-chain peeking just below the shade on the room-facing (-X) side!
+    chain_pts = [Vector((lamp_xy[0] - 0.014, lamp_xy[1] - 0.018, 1.155)), Vector((lamp_xy[0] - 0.032, lamp_xy[1] - 0.022, 1.062))]
+    sconce_parts.append(create_tube_along_points("SideboardLampPullChain", chain_pts, radii=0.0014, radial_segs=8, mat=mat_brass))
+    pull_fob = create_lathe_mesh(
+        "SideboardLampPullFob",
+        [(0.001, 1.044), (0.0048, 1.050), (0.0052, 1.056), (0.0022, 1.063)],
+        segments=20,
+        cap_bottom=True,
+        cap_top=True,
+        mat=mat_brass,
+    )
+    pull_fob.location = (lamp_xy[0] - 0.032, lamp_xy[1] - 0.022, 0.0)
+    sconce_parts.append(pull_fob)
+
+    # D. Ultra-smooth 72-segment tailored linen empire lampshade with crisp rolled piping rims & brass spider spokes!
+    shade_prof = [
+        (0.168, 1.102),
+        (0.169, 1.106),
+        (0.166, 1.110),
+        (0.119, 1.314),
+        (0.118, 1.318),
+        (0.116, 1.321),
+        (0.112, 1.320),
+        (0.113, 1.314),
+        (0.162, 1.108),
+        (0.165, 1.102),
+    ]
     lamp_shade = create_lathe_mesh(
         "SideboardLampShade",
-        [(0.165, 1.10), (0.115, 1.32), (0.111, 1.32), (0.161, 1.10)],
-        40,
+        shade_prof,
+        segments=72,
         cap_bottom=False,
         cap_top=False,
         mat=mat_sconce_shade,
     )
-    lamp_shade.location = (2.48, 0.88, 0.0)
+    lamp_shade.location = (lamp_xy[0], lamp_xy[1], 0.0)
+    set_smooth(lamp_shade, 75.0)
     sconce_parts.append(lamp_shade)
+
+    # Subtle antique-brass top & bottom rolled trim rings + 3 interior spider spokes
+    for trim_tag, tr, tz in (("Bot", 0.1685, 1.104), ("Top", 0.1185, 1.319)):
+        ring_pts = [Vector((lamp_xy[0] + tr * math.cos(2.0 * math.pi * k / 72), lamp_xy[1] + tr * math.sin(2.0 * math.pi * k / 72), tz)) for k in range(73)]
+        sconce_parts.append(create_tube_along_points(f"SideboardLampShadeTrim_{trim_tag}", ring_pts, radii=0.0024, radial_segs=10, cap_ends=False, mat=mat_brass))
+    for sp_i in range(3):
+        sa = 2.0 * math.pi * sp_i / 3.0 + 0.4
+        s_pts = [
+            Vector((lamp_xy[0], lamp_xy[1], 1.318)),
+            Vector((lamp_xy[0] + 0.114 * math.cos(sa), lamp_xy[1] + 0.114 * math.sin(sa), 1.318)),
+        ]
+        sconce_parts.append(create_tube_along_points(f"SideboardLampSpoke_{sp_i}", s_pts, radii=0.0018, radial_segs=8, mat=mat_brass))
     join_objects(sconce_parts, "Room_LightingFixtures")
 
     # 11. Subtle Window Glass Pane cleanly BEHIND muntins (Y = Y_WIN + 0.168, 4 mm thin — ZERO overlap with muntins!)

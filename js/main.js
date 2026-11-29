@@ -11,18 +11,18 @@
 
 import * as THREE from 'three';
 import { OrbitControls } from 'three/addons/controls/OrbitControls.js';
-import { GatedAssetLoader } from './asset-loader.js?v=20261129-5';
-import { computeHanukkahNight, getHanukkahSchedule, isShabbatForSelection, resolveHanukkahSeasonYear } from './hanukkah-calendar.js?v=20261129-5';
-import { CandleFlameRig } from './flames.js?v=20261129-5';
-import { createWinterNightExterior } from './winter-window.js?v=20261129-5';
-import { HanukkahMusicPlayer } from './hanukkah-music.js?v=20261129-5';
-import { RoomSoundEffects } from './sfx.js?v=20261129-5';
-import { GeltCoinPhysics } from './coin-physics.js?v=20261129-5';
-import { ChallahClothCover } from './phys-cloth.js?v=20261129-5';
-import { VelvetCurtainPanel } from './curtain-cloth.js?v=20261129-5';
-import { MatchStrikeEffect } from './match-strike.js?v=20261129-5';
+import { GatedAssetLoader } from './asset-loader.js?v=20261129-6';
+import { computeHanukkahNight, getHanukkahSchedule, isShabbatForSelection, resolveHanukkahSeasonYear } from './hanukkah-calendar.js?v=20261129-6';
+import { CandleFlameRig } from './flames.js?v=20261129-6';
+import { createWinterNightExterior } from './winter-window.js?v=20261129-6';
+import { HanukkahMusicPlayer } from './hanukkah-music.js?v=20261129-6';
+import { RoomSoundEffects } from './sfx.js?v=20261129-6';
+import { GeltCoinPhysics } from './coin-physics.js?v=20261129-6';
+import { ChallahClothCover } from './phys-cloth.js?v=20261129-6';
+import { VelvetCurtainPanel } from './curtain-cloth.js?v=20261129-6';
+import { MatchStrikeEffect } from './match-strike.js?v=20261129-6';
 
-const ASSET_VERSION = '20261129-5';
+const ASSET_VERSION = '20261129-6';
 const vUrl = (path) => `${path}?v=${ASSET_VERSION}`;
 
 // Exact world heights matching Blender exports (1 unit = 1 meter)
