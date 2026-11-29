@@ -11,18 +11,18 @@
 
 import * as THREE from 'three';
 import { OrbitControls } from 'three/addons/controls/OrbitControls.js';
-import { GatedAssetLoader } from './asset-loader.js?v=20261129-8';
-import { computeHanukkahNight, getHanukkahSchedule, isShabbatForSelection, resolveHanukkahSeasonYear } from './hanukkah-calendar.js?v=20261129-8';
-import { CandleFlameRig } from './flames.js?v=20261129-8';
-import { createWinterNightExterior } from './winter-window.js?v=20261129-8';
-import { HanukkahMusicPlayer } from './hanukkah-music.js?v=20261129-8';
-import { RoomSoundEffects } from './sfx.js?v=20261129-8';
-import { GeltCoinPhysics } from './coin-physics.js?v=20261129-8';
-import { ChallahClothCover } from './phys-cloth.js?v=20261129-8';
-import { VelvetCurtainPanel } from './curtain-cloth.js?v=20261129-8';
-import { MatchStrikeEffect } from './match-strike.js?v=20261129-8';
+import { GatedAssetLoader } from './asset-loader.js?v=20261129-9';
+import { computeHanukkahNight, getHanukkahSchedule, isShabbatForSelection, resolveHanukkahSeasonYear } from './hanukkah-calendar.js?v=20261129-9';
+import { CandleFlameRig } from './flames.js?v=20261129-9';
+import { createWinterNightExterior } from './winter-window.js?v=20261129-9';
+import { HanukkahMusicPlayer } from './hanukkah-music.js?v=20261129-9';
+import { RoomSoundEffects } from './sfx.js?v=20261129-9';
+import { GeltCoinPhysics } from './coin-physics.js?v=20261129-9';
+import { ChallahClothCover } from './phys-cloth.js?v=20261129-9';
+import { VelvetCurtainPanel } from './curtain-cloth.js?v=20261129-9';
+import { MatchStrikeEffect } from './match-strike.js?v=20261129-9';
 
-const ASSET_VERSION = '20261129-8';
+const ASSET_VERSION = '20261129-9';
 const vUrl = (path) => `${path}?v=${ASSET_VERSION}`;
 
 // Exact world heights matching Blender exports (1 unit = 1 meter)
@@ -231,8 +231,8 @@ function buildHanukkahEnvironment(renderer) {
   // Crisp thin specular hot-bars for razor-sharp metallic highlights on carved silver!
   addPanel(0.35, 3.2, new THREE.Color(5.5, 4.2, 2.4), [-2.8, 1.6, 3.4], Math.PI * 0.78);
   addPanel(0.35, 3.2, new THREE.Color(5.5, 4.2, 2.4), [2.8, 1.6, 3.4], -Math.PI * 0.78);
-  // Cool sapphire winter night window reflection behind menorah (rim-lights the silver edges!)
-  addPanel(3.4, 2.6, new THREE.Color(0.65, 1.15, 2.35), [0, 1.6, -4.6], 0);
+  // Cool sapphire winter night window reflection behind menorah (subtle realistic rim-light on silver edges!)
+  addPanel(2.8, 2.2, new THREE.Color(0.55, 0.85, 1.55), [0, 1.6, -4.6], 0);
   // Soft warm overhead ceiling reflection
   const ceil = new THREE.Mesh(
     new THREE.PlaneGeometry(6.5, 6.5),
@@ -592,22 +592,28 @@ class HanukkahApp {
         obj.name.includes('Room_Architecture') ||
         (obj.parent && obj.parent.name && obj.parent.name.includes('Room_Architecture'))
       ) {
+        obj.castShadow = true;
+        obj.receiveShadow = true;
         const mats = Array.isArray(obj.material) ? obj.material : [obj.material];
         for (const m of mats) {
           m.lightMap = assets.textures.room_lightmap;
-          m.lightMapIntensity = 0.45;
+          m.lightMapIntensity = 0.78;
+          // Matte plaster walls & painted trim rely on real room lights + Cycles GI/AO lightmap
+          // (keeping glossy PMREM reflections on the herringbone oak parquet floor & metallic fixtures!)
+          m.envMapIntensity = m.name && m.name.includes('Parquet') ? 0.55 : 0.02;
           m.needsUpdate = true;
           this.roomLightmapMats.push(m);
         }
       } else if (
         obj.name.includes('Sideboard_Credenza') ||
-        (obj.parent && obj.parent.name && obj.parent.name.includes('Sideboard_Credenza'))
+        obj.name.includes('BackDoor_Heirloom') ||
+        (obj.parent && obj.parent.name && (obj.parent.name.includes('Sideboard_Credenza') || obj.parent.name.includes('BackDoor_Heirloom')))
       ) {
         obj.castShadow = true;
         obj.receiveShadow = true;
         const mats = Array.isArray(obj.material) ? obj.material : [obj.material];
         for (const m of mats) {
-          if (m) m.envMapIntensity = m.name && m.name.includes('Brass') ? 1.45 : 1.15;
+          if (m) m.envMapIntensity = m.name && (m.name.includes('Brass') || m.name.includes('Silver')) ? 1.45 : 1.15;
         }
       } else if (
         obj.name.includes('Curtain_Left') ||
@@ -1316,19 +1322,22 @@ class HanukkahApp {
     sphereGalleryKey.position.set(2.14, 1.22, -0.20);
     this.scene.add(sphereGalleryKey);
 
-    // Cool sapphire winter moonlight streaming softly through the snowy window!
-    const moonLight = new THREE.DirectionalLight(0x74a4ff, 0.68);
-    moonLight.position.set(-0.7, 2.55, -3.4);
-    moonLight.target.position.set(0.15, 0.75, 0.25);
+    // Soft warm rear-room ceiling fill so the back wall, moldings & walnut interior door share the room's cozy warmth
+    const rearWarmFill = new THREE.PointLight(0xffcf94, 1.15, 6.2, 1.55);
+    rearWarmFill.position.set(0.0, 2.15, 1.35);
+    this.scene.add(rearWarmFill);
+
+    // Cool sapphire winter moonlight streaming physically through the snowy window onto the sill & dining table
+    // (SpotLight with finite falloff so moonlight bathes the window & table without tinting the far back wall blue!)
+    const moonLight = new THREE.SpotLight(0x74a4ff, 2.4, 5.2, Math.PI * 0.28, 0.78, 1.35);
+    moonLight.position.set(-0.35, 2.45, -3.15);
+    moonLight.target.position.set(0.10, 0.76, -0.20);
     moonLight.castShadow = true;
     moonLight.shadow.mapSize.set(1024, 1024);
-    moonLight.shadow.camera.near = 0.5;
-    moonLight.shadow.camera.far = 8.0;
-    moonLight.shadow.camera.left = -2.2;
-    moonLight.shadow.camera.right = 2.2;
-    moonLight.shadow.camera.top = 2.2;
-    moonLight.shadow.camera.bottom = -1.5;
-    moonLight.shadow.bias = -0.0008;
+    moonLight.shadow.camera.near = 0.6;
+    moonLight.shadow.camera.far = 5.4;
+    moonLight.shadow.bias = -0.0005;
+    moonLight.shadow.normalBias = 0.015;
     moonLight.shadow.radius = 4.0;
     this.scene.add(moonLight);
     this.scene.add(moonLight.target);
@@ -1351,6 +1360,7 @@ class HanukkahApp {
       sconceR,
       sideboardLamp,
       sphereGalleryKey,
+      rearWarmFill,
       moonLight,
     };
   }
@@ -2477,12 +2487,13 @@ class HanukkahApp {
     if (this.lights.sconceR) this.lights.sconceR.intensity = 0.72 * on;
     if (this.lights.sideboardLamp) this.lights.sideboardLamp.intensity = 0.65 * on;
     if (this.lights.sphereGalleryKey) this.lights.sphereGalleryKey.intensity = 0.62 * on;
-    if (this.lights.hemi) this.lights.hemi.intensity = 0.24 * on + 0.032 * off;
+    if (this.lights.rearWarmFill) this.lights.rearWarmFill.intensity = 1.15 * on;
+    if (this.lights.hemi) this.lights.hemi.intensity = 0.34 * on + 0.032 * off;
     if (this.lights.silverRimFill) this.lights.silverRimFill.intensity = 0.42 * on;
     this.scene.environmentIntensity = 1.0 * on + 0.16 * off;
 
     for (const m of this.roomLightmapMats) {
-      m.lightMapIntensity = 0.45 * on + 0.022 * off;
+      m.lightMapIntensity = 0.78 * on + 0.025 * off;
     }
     for (const m of this.tableLightmapMats) {
       m.lightMapIntensity = 0.30 * on + 0.020 * off;
@@ -2631,7 +2642,7 @@ class HanukkahApp {
       }
       if (this.lights && this.lights.moonLight) {
         const avgClosure = closureSum / this.curtainPanels.length;
-        const baseMoon = 0.68 * on + 0.16 * off;
+        const baseMoon = 2.4 * on + 0.65 * off;
         this.lights.moonLight.intensity = baseMoon * (1.0 - 0.78 * avgClosure);
       }
     }

@@ -868,9 +868,10 @@ def make_bolection_panel_frame(name, center_xyz, width, height, wall_axis, norma
     return obj
 
 
-def make_fluted_casing(name, x_center, y_wall, z_bot, z_top, width, depth, mat):
-    """Build a vertical classical fluted window casing pilaster with 3 crisp vertical concave flutes + outer stepped beads."""
-    # Cross section across X (width) and outward -Y (depth)
+def make_fluted_casing(name, x_center, y_wall, z_bot, z_top, width, depth, mat, normal_sign=-1.0):
+    """Build a vertical classical fluted casing pilaster with 3 crisp vertical concave flutes + outer stepped beads.
+    Projects outward from y_wall along Y * normal_sign (-1.0 for window wall, +1.0 for rear wall).
+    """
     hw = width * 0.5
     xs_prof = [
         (-hw, 0.000),
@@ -892,8 +893,8 @@ def make_fluted_casing(name, x_center, y_wall, z_bot, z_top, width, depth, mat):
     ]
     bm = bmesh.new()
     uv_layer = bm.loops.layers.uv.new("UVMap")
-    r0 = [bm.verts.new((x_center + dx, y_wall - dy, z_bot)) for dx, dy in xs_prof]
-    r1 = [bm.verts.new((x_center + dx, y_wall - dy, z_top)) for dx, dy in xs_prof]
+    r0 = [bm.verts.new((x_center + dx, y_wall + normal_sign * dy, z_bot)) for dx, dy in xs_prof]
+    r1 = [bm.verts.new((x_center + dx, y_wall + normal_sign * dy, z_top)) for dx, dy in xs_prof]
     n_p = len(xs_prof)
     for j in range(n_p):
         jn = (j + 1) % n_p
@@ -914,10 +915,9 @@ def make_fluted_casing(name, x_center, y_wall, z_bot, z_top, width, depth, mat):
     return obj
 
 
-def make_rosette_corner_block(name, cx, y_wall, cz, size, depth, mat):
+def make_rosette_corner_block(name, cx, y_wall, cz, size, depth, mat, normal_sign=-1.0):
     """Build a square classical corner rosette block with sculpted circular concentric floral rings."""
-    parts = [make_box(name + "_Blk", cx, y_wall - depth * 0.5, cz, size, depth, size, mat, bevel=0.004)]
-    # Carved circular concentric rosette boss on the front face (-Y)
+    parts = [make_box(name + "_Blk", cx, y_wall + normal_sign * depth * 0.5, cz, size, depth, size, mat, bevel=0.004)]
     prof = [
         (size * 0.38, 0.000),
         (size * 0.36, 0.005),
@@ -929,10 +929,116 @@ def make_rosette_corner_block(name, cx, y_wall, cz, size, depth, mat):
         (0.001, 0.012),
     ]
     ros = create_lathe_mesh(name + "_Ros", prof, segments=32, cap_bottom=True, cap_top=True, flute_amp=0.0015, flute_count=12, flute_z_range=(0.003, 0.009), mat=mat)
-    ros.rotation_euler = (math.pi / 2.0, 0.0, 0.0)
-    ros.location = (cx, y_wall - depth + 0.001, cz)
+    ros.rotation_euler = (-normal_sign * math.pi / 2.0, 0.0, 0.0)
+    ros.location = (cx, y_wall + normal_sign * (depth - 0.001), cz)
     parts.append(ros)
     return join_objects(parts, name)
+
+
+def build_back_wall_door(y_back, mat_walnut, mat_recess, mat_brass, mat_silver):
+    """Build an authentic 6-panel raised-panel figured walnut interior door with antique brass hardware
+    (escutcheon plate, keyhole, turned doorknob, 3 butt hinges, and tilted brass/silver mezuzah)
+    seated cleanly inside the rear wall doorway opening at X = 0, Y = y_back (facing +Y into room).
+    """
+    parts = []
+    # Door leaf: 0.874 m wide (X in [-0.437, +0.437]), 2.116 m tall (Z in [0.004, 2.120]), 0.044 m thick
+    # Positioned slightly recessed inside the jamb at Y_center = y_back - 0.026 (front face at y_back - 0.004)
+    y_leaf = y_back - 0.026
+    t_leaf = 0.044
+    y_front = y_leaf + t_leaf * 0.5  # y_back - 0.004
+
+    # Dark reveal shadow backing behind the 3 mm perimeter door gap (zero light leaks!)
+    parts.append(make_box("DoorShadowBack", 0.0, y_back - 0.088, 1.070, 0.940, 0.016, 2.150, mat_recess))
+
+    # Solid perimeter stiles (vertical wood grain Z) & center mullion
+    stile_w = 0.116
+    parts.append(make_wood_box("DoorStile_L", -0.437 + stile_w * 0.5, y_leaf, 1.062, stile_w, t_leaf, 2.116, mat_walnut, grain_axis='Z', uv_scale=0.85, uv_offset=(0.12, 0.04), bevel=0.003))
+    parts.append(make_wood_box("DoorStile_R", 0.437 - stile_w * 0.5, y_leaf, 1.062, stile_w, t_leaf, 2.116, mat_walnut, grain_axis='Z', uv_scale=0.85, uv_offset=(0.64, 0.19), bevel=0.003))
+    parts.append(make_wood_box("DoorMullion_C", 0.0, y_leaf, 1.062, 0.084, t_leaf, 1.820, mat_walnut, grain_axis='Z', uv_scale=0.85, uv_offset=(0.38, 0.27), bevel=0.0025))
+
+    # Horizontal rails (horizontal wood grain X): bottom kick rail, lock rail, upper frieze rail, top rail
+    inner_w = 0.874 - 2.0 * stile_w + 0.004  # 0.646 m
+    rails = [
+        ("DoorRail_Bot", 0.112, 0.216, 0.15),
+        ("DoorRail_Lock", 0.960, 0.176, 0.43),
+        ("DoorRail_Mid", 1.610, 0.118, 0.71),
+        ("DoorRail_Top", 2.046, 0.148, 0.29),
+    ]
+    for rname, rz, rh, uoff in rails:
+        parts.append(make_wood_box(rname, 0.0, y_leaf, rz, inner_w, t_leaf, rh, mat_walnut, grain_axis='X', uv_scale=0.85, uv_offset=(uoff, rz * 0.2), bevel=0.003))
+
+    # 6 Genuine Stepped Raised Beveled Panels (2 bottom, 2 tall middle, 2 smaller upper Georgian panels!)
+    panel_rows = [
+        # (tag, z_bot, z_top)
+        ("Bot", 0.220, 0.872),
+        ("Mid", 1.048, 1.551),
+        ("Top", 1.669, 1.972),
+    ]
+    col_xs = [("L", -0.1815), ("R", 0.1815)]  # each panel bay width = 0.279 m
+    bay_w = 0.279
+    for rtag, zb, zt in panel_rows:
+        zc = 0.5 * (zb + zt)
+        bh = zt - zb
+        for ctag, cx in col_xs:
+            # Dark recessed shadow throat behind panel edge
+            parts.append(make_wood_box(f"DoorPanBack_{rtag}_{ctag}", cx, y_leaf - 0.002, zc, bay_w + 0.006, 0.020, bh + 0.006, mat_walnut, grain_axis='Z', uv_scale=0.90, uv_offset=(cx + 0.4, zc * 0.3), bevel=0.002))
+            # Outer beveled molding frame lip around panel pocket
+            m_t = 0.018
+            for sx in (-1.0, 1.0):
+                parts.append(make_wood_box(f"DoorStickV_{rtag}_{ctag}_{sx:.0f}", cx + sx * (bay_w * 0.5 - m_t * 0.5), y_front - 0.008, zc, m_t, 0.016, bh, mat_walnut, grain_axis='Z', uv_scale=0.95, bevel=0.0025))
+            for sz in (-1.0, 1.0):
+                parts.append(make_wood_box(f"DoorStickH_{rtag}_{ctag}_{sz:.0f}", cx, y_front - 0.008, zc + sz * (bh * 0.5 - m_t * 0.5), bay_w, 0.016, m_t, mat_walnut, grain_axis='X', uv_scale=0.95, bevel=0.0025))
+            # Stepped raised beveled center field (crisp architectural bevel, flat face!)
+            parts.append(make_wood_box(f"DoorPanField_{rtag}_{ctag}", cx, y_front - 0.007, zc, bay_w - 0.056, 0.018, bh - 0.056, mat_walnut, grain_axis='Z', uv_scale=0.88, uv_offset=(cx * 0.7 + 0.2, zc * 0.4), bevel=0.004))
+
+    # Antique Brass Door Hardware (right lock stile at X = +0.366, Z = 0.960; hinges on left jamb X = -0.438)
+    hx, hz = 0.366, 0.960
+    # 1. Stepped classical brass backplate escutcheon
+    parts.append(make_box("DoorEscutcheon", hx, y_front + 0.004, hz - 0.014, 0.044, 0.008, 0.168, mat_brass, bevel=0.003))
+    # Dark keyhole slot below knob
+    parts.append(make_box("DoorKeyhole", hx, y_front + 0.0085, hz - 0.062, 0.006, 0.003, 0.018, mat_recess, bevel=0.001))
+    # 2. Turned antique-brass doorknob (smooth 32-seg lathe projecting into the room along +Y!)
+    knob_prof = [
+        (0.022, 0.000),
+        (0.021, 0.005),
+        (0.014, 0.009),
+        (0.009, 0.015),
+        (0.009, 0.028),
+        (0.016, 0.036),
+        (0.027, 0.048),
+        (0.030, 0.058),
+        (0.027, 0.068),
+        (0.018, 0.075),
+        (0.006, 0.078),
+        (0.001, 0.079),
+    ]
+    knob = create_lathe_mesh("DoorKnobBrass", knob_prof, segments=32, cap_bottom=True, cap_top=True, mat=mat_brass)
+    knob.rotation_euler = (-math.pi / 2.0, 0.0, 0.0)
+    knob.location = (hx, y_front + 0.007, hz + 0.014)
+    parts.append(knob)
+
+    # 3. Three classical brass butt hinge barrels along left edge of door
+    for idx_h, h_z in enumerate((0.28, 1.06, 1.84)):
+        h_prof = [(0.0055, 0.0), (0.0075, 0.004), (0.0075, 0.088), (0.0055, 0.092), (0.001, 0.095)]
+        hinge = create_lathe_mesh(f"DoorHinge_{idx_h}", h_prof, segments=16, cap_bottom=True, cap_top=True, mat=mat_brass)
+        hinge.location = (-0.436, y_front + 0.004, h_z - 0.046)
+        parts.append(hinge)
+
+    # 4. Traditional tilted silver & brass Mezuzah case on the upper-right doorpost (X = +0.495, Z = 1.48 m)!
+    mez_parts = []
+    mez_body = make_box("MezuzahBody", 0.0, 0.0, 0.0, 0.018, 0.014, 0.112, mat_silver, bevel=0.004)
+    mez_cap_t = make_box("MezuzahCapT", 0.0, 0.001, 0.052, 0.020, 0.016, 0.012, mat_brass, bevel=0.002)
+    mez_cap_b = make_box("MezuzahCapB", 0.0, 0.001, -0.052, 0.020, 0.016, 0.012, mat_brass, bevel=0.002)
+    mez_parts.extend([mez_body, mez_cap_t, mez_cap_b])
+    mez = join_objects(mez_parts, "DoorMezuzah")
+    # Mount cleanly flush on the fluted door casing face, tilted traditionally inward (~22 deg)
+    mez.location = (0.506, y_back + 0.040, 1.48)
+    mez.rotation_euler = (0.0, math.radians(-22.0), 0.0)
+    parts.append(mez)
+
+    door_obj = join_objects(parts, "BackDoor_Heirloom")
+    set_smooth(door_obj, 22.0)
+    return door_obj
 
 
 def build_room():
@@ -1066,10 +1172,19 @@ def build_room():
     static_arch.append(make_box("Floor", 0.0, (Y_WIN + Y_BACK) * 0.5, -0.02, W_HALF * 2, Y_WIN - Y_BACK, 0.04, mat_floor, uv_scale=0.85))
     static_arch.append(make_box("Ceiling", 0.0, (Y_WIN + Y_BACK) * 0.5, H_CEIL + 0.02, W_HALF * 2, Y_WIN - Y_BACK, 0.04, mat_ceiling, uv_scale=0.4))
 
-    # 2. Side walls & Rear wall
+    # 2. Side walls & Rear wall (with genuine recessed interior doorway opening at X in [-0.46, +0.46], Z in [0, 2.14]!)
     static_arch.append(make_box("WallLeft", -W_HALF - 0.04, (Y_WIN + Y_BACK) * 0.5, H_CEIL * 0.5, 0.08, Y_WIN - Y_BACK, H_CEIL, mat_wall_cream, uv_scale=0.4))
     static_arch.append(make_box("WallRight", W_HALF + 0.04, (Y_WIN + Y_BACK) * 0.5, H_CEIL * 0.5, 0.08, Y_WIN - Y_BACK, H_CEIL, mat_wall_cream, uv_scale=0.4))
-    static_arch.append(make_box("WallBehindCam", 0.0, Y_BACK - 0.04, H_CEIL * 0.5, W_HALF * 2, 0.08, H_CEIL, mat_wall_cream, uv_scale=0.4))
+
+    door_hx = 0.460   # clear doorway opening X in [-0.46, +0.46]
+    door_h = 2.140    # clear doorway height Z in [0.00, 2.14]
+    back_t = 0.120
+    y_back_c = Y_BACK - back_t * 0.5
+    back_side_w = W_HALF - door_hx
+    static_arch.append(make_box("WallBackLeft", -(door_hx + back_side_w * 0.5), y_back_c, H_CEIL * 0.5, back_side_w, back_t, H_CEIL, mat_wall_cream, uv_scale=0.4))
+    static_arch.append(make_box("WallBackRight", (door_hx + back_side_w * 0.5), y_back_c, H_CEIL * 0.5, back_side_w, back_t, H_CEIL, mat_wall_cream, uv_scale=0.4))
+    back_top_h = H_CEIL - door_h
+    static_arch.append(make_box("WallBackTop", 0.0, y_back_c, door_h + back_top_h * 0.5, door_hx * 2.0, back_t, back_top_h, mat_wall_cream, uv_scale=0.4))
 
     # 3. Back Window Wall (Y = +2.20 -> Three.js Z = -2.20) in deep twilight navy-blue accent with true rectangular opening
     wx = 0.95
@@ -1088,6 +1203,10 @@ def build_room():
     static_arch.append(make_box("WainscotWin", 0.0, Y_WIN - 0.011, 0.402, W_HALF * 2, 0.020, 0.804, mat_trim_white, uv_scale=0.5))
     static_arch.append(make_box("WainscotLeft", -W_HALF + 0.011, (Y_WIN + Y_BACK) * 0.5, 0.45, 0.020, Y_WIN - Y_BACK, 0.90, mat_trim_white, uv_scale=0.5))
     static_arch.append(make_box("WainscotRight", W_HALF - 0.011, (Y_WIN + Y_BACK) * 0.5, 0.45, 0.020, Y_WIN - Y_BACK, 0.90, mat_trim_white, uv_scale=0.5))
+    # Back-wall wainscot panels flanking the interior door cleanly (stopping at door casing outer edge X = +/-0.562!)
+    back_wain_w = W_HALF - 0.562
+    static_arch.append(make_box("WainscotBackL", -(0.562 + back_wain_w * 0.5), Y_BACK + 0.011, 0.45, back_wain_w, 0.020, 0.90, mat_trim_white, uv_scale=0.5))
+    static_arch.append(make_box("WainscotBackR", (0.562 + back_wain_w * 0.5), Y_BACK + 0.011, 0.45, back_wain_w, 0.020, 0.90, mat_trim_white, uv_scale=0.5))
 
     # A. Tall Multi-Stepped Georgian Baseboards (quarter-round shoe + plinth + ogee cap!)
     baseboard_prof = [
@@ -1103,10 +1222,12 @@ def build_room():
         (0.000, 0.165),
     ]
     static_arch.append(make_profile_molding("BaseboardWin", (-W_HALF + 0.022, Y_WIN - 0.022), (W_HALF - 0.022, Y_WIN - 0.022), baseboard_prof, (0, -1), mat_trim_white))
-    static_arch.append(make_profile_molding("BaseboardLeft", (-W_HALF + 0.022, Y_BACK), (-W_HALF + 0.022, Y_WIN - 0.022), baseboard_prof, (1, 0), mat_trim_white))
-    static_arch.append(make_profile_molding("BaseboardRight", (W_HALF - 0.022, Y_WIN - 0.022), (W_HALF - 0.022, Y_BACK), baseboard_prof, (-1, 0), mat_trim_white))
+    static_arch.append(make_profile_molding("BaseboardLeft", (-W_HALF + 0.022, Y_BACK + 0.022), (-W_HALF + 0.022, Y_WIN - 0.022), baseboard_prof, (1, 0), mat_trim_white))
+    static_arch.append(make_profile_molding("BaseboardRight", (W_HALF - 0.022, Y_WIN - 0.022), (W_HALF - 0.022, Y_BACK + 0.022), baseboard_prof, (-1, 0), mat_trim_white))
+    static_arch.append(make_profile_molding("BaseboardBackL", (-W_HALF + 0.022, Y_BACK + 0.022), (-0.562, Y_BACK + 0.022), baseboard_prof, (0, 1), mat_trim_white))
+    static_arch.append(make_profile_molding("BaseboardBackR", (0.562, Y_BACK + 0.022), (W_HALF - 0.022, Y_BACK + 0.022), baseboard_prof, (0, 1), mat_trim_white))
 
-    # B. Sculpted 9-Point Classical Chair Rail — split cleanly at window sill ends so ZERO z-fighting under window!
+    # B. Sculpted 9-Point Classical Chair Rail — split cleanly at window sill & rear door casings!
     def chair_rail_prof(z_base):
         return [
             (0.000, z_base + 0.000),
@@ -1124,10 +1245,12 @@ def build_room():
     # Stop window-wall chair rail cleanly at X = +/-1.045 (outside window sill at +/-1.035!)
     static_arch.append(make_profile_molding("ChairRailWinL", (-W_HALF + 0.022, Y_WIN - 0.022), (-wx - 0.095, Y_WIN - 0.022), chair_rail_prof(0.795), (0, -1), mat_trim_white))
     static_arch.append(make_profile_molding("ChairRailWinR", (wx + 0.095, Y_WIN - 0.022), (W_HALF - 0.022, Y_WIN - 0.022), chair_rail_prof(0.795), (0, -1), mat_trim_white))
-    static_arch.append(make_profile_molding("ChairRailLeft", (-W_HALF + 0.022, Y_BACK), (-W_HALF + 0.022, Y_WIN - 0.022), chair_rail_prof(0.86), (1, 0), mat_trim_white))
-    static_arch.append(make_profile_molding("ChairRailRight", (W_HALF - 0.022, Y_WIN - 0.022), (W_HALF - 0.022, Y_BACK), chair_rail_prof(0.86), (-1, 0), mat_trim_white))
+    static_arch.append(make_profile_molding("ChairRailLeft", (-W_HALF + 0.022, Y_BACK + 0.022), (-W_HALF + 0.022, Y_WIN - 0.022), chair_rail_prof(0.86), (1, 0), mat_trim_white))
+    static_arch.append(make_profile_molding("ChairRailRight", (W_HALF - 0.022, Y_WIN - 0.022), (W_HALF - 0.022, Y_BACK + 0.022), chair_rail_prof(0.86), (-1, 0), mat_trim_white))
+    static_arch.append(make_profile_molding("ChairRailBackL", (-W_HALF + 0.022, Y_BACK + 0.022), (-0.562, Y_BACK + 0.022), chair_rail_prof(0.86), (0, 1), mat_trim_white))
+    static_arch.append(make_profile_molding("ChairRailBackR", (0.562, Y_BACK + 0.022), (W_HALF - 0.022, Y_BACK + 0.022), chair_rail_prof(0.86), (0, 1), mat_trim_white))
 
-    # C. Ornate Classical Crown Molding (Cyma Recta + Cove + Fillet) + Carved 3D Dentil Blocks!
+    # C. Ornate Classical Crown Molding (Cyma Recta + Cove + Fillet) + Carved 3D Dentil Blocks on ALL 4 WALLS!
     crown_prof = [
         (0.000, H_CEIL - 0.145),
         (0.016, H_CEIL - 0.142),
@@ -1142,16 +1265,18 @@ def build_room():
         (0.000, H_CEIL),
     ]
     static_arch.append(make_profile_molding("CrownWin", (-W_HALF, Y_WIN), (W_HALF, Y_WIN), crown_prof, (0, -1), mat_trim_white))
+    static_arch.append(make_profile_molding("CrownBack", (-W_HALF, Y_BACK), (W_HALF, Y_BACK), crown_prof, (0, 1), mat_trim_white))
     static_arch.append(make_profile_molding("CrownLeft", (-W_HALF, Y_BACK), (-W_HALF, Y_WIN), crown_prof, (1, 0), mat_trim_white))
     static_arch.append(make_profile_molding("CrownRight", (W_HALF, Y_WIN), (W_HALF, Y_BACK), crown_prof, (-1, 0), mat_trim_white))
 
-    # Rhythmic row of carved 3D dentil blocks tucked beneath the crown corona along the window wall & side walls!
+    # Rhythmic row of carved 3D dentil blocks tucked beneath the crown corona along ALL 4 WALLS!
     dentil_bm = bmesh.new()
     dentil_z = H_CEIL - 0.098
-    # Window wall dentils
+    # Window wall & Back wall dentils
     x_d = -W_HALF + 0.14
     while x_d <= W_HALF - 0.14:
         bmesh.ops.create_cube(dentil_bm, size=1.0, matrix=Matrix.Translation((x_d, Y_WIN - 0.044, dentil_z)) @ Matrix.Diagonal((0.024, 0.028, 0.030, 1.0)))
+        bmesh.ops.create_cube(dentil_bm, size=1.0, matrix=Matrix.Translation((x_d, Y_BACK + 0.044, dentil_z)) @ Matrix.Diagonal((0.024, 0.028, 0.030, 1.0)))
         x_d += 0.056
     # Side wall dentils
     y_d = Y_BACK + 0.14
@@ -1167,12 +1292,58 @@ def build_room():
     dentil_obj.data.materials.append(mat_trim_white)
     static_arch.append(dentil_obj)
 
-    # D. True 3D Mitered Bolection Wainscoting Panels (sculpted depth & shadow — NEVER flat boxes!)
+    # D. True 3D Mitered Bolection Wainscoting Panels (sculpted depth & shadow — ALL 4 WALLS!)
     # Window wall wainscot bays (6 evenly proportioned bays)
     for idx_p, (px, pw) in enumerate([(-2.22, 0.72), (-1.36, 0.62), (-0.48, 0.76), (0.48, 0.76), (1.36, 0.62), (2.22, 0.72)]):
         static_arch.append(make_bolection_panel_frame(f"WainBolection_Win_{idx_p}", (px, Y_WIN - 0.020, 0.49), pw, 0.52, 'Y', -1.0, mat_trim_white))
-        # Subtle nested inner bead rectangle inside each bolection bay for double-stepped European millwork depth!
         static_arch.append(make_bolection_panel_frame(f"WainInner_Win_{idx_p}", (px, Y_WIN - 0.020, 0.49), pw - 0.12, 0.40, 'Y', -1.0, mat_trim_white))
+
+    # Back wall wainscot bays (4 evenly proportioned bays flanking the interior door!)
+    for idx_b, (bx, bw) in enumerate([(-2.14, 0.80), (-1.14, 0.80), (1.14, 0.80), (2.14, 0.80)]):
+        static_arch.append(make_bolection_panel_frame(f"WainBolection_Back_{idx_b}", (bx, Y_BACK + 0.020, 0.51), bw, 0.54, 'Y', 1.0, mat_trim_white))
+        static_arch.append(make_bolection_panel_frame(f"WainInner_Back_{idx_b}", (bx, Y_BACK + 0.020, 0.51), bw - 0.12, 0.42, 'Y', 1.0, mat_trim_white))
+
+    # Upper back wall classical gallery molding panels flanking the interior door
+    for sgn_b, tag in [(-1.0, "L"), (1.0, "R")]:
+        static_arch.append(make_bolection_panel_frame(f"UpperBackFrame_{tag}", (sgn_b * 1.66, Y_BACK + 0.002, 1.72), 1.38, 1.18, 'Y', 1.0, mat_trim_white))
+
+    # Back wall Classical Interior Door Surround (jambs, plinth blocks, fluted casings, corner rosettes & pediment header!)
+    y_dtrim = Y_BACK + 0.003  # 3 mm proud of back wall face (Y_BACK = -2.60)
+    # Recessed door jamb lining inside the wall opening
+    dj_t = 0.022
+    static_arch.append(make_box("DoorJamb_L", -door_hx + dj_t * 0.5, Y_BACK - 0.048, door_h * 0.5, dj_t, 0.104, door_h, mat_trim_white))
+    static_arch.append(make_box("DoorJamb_R", door_hx - dj_t * 0.5, Y_BACK - 0.048, door_h * 0.5, dj_t, 0.104, door_h, mat_trim_white))
+    static_arch.append(make_box("DoorJamb_Top", 0.0, Y_BACK - 0.048, door_h - dj_t * 0.5, (door_hx - dj_t) * 2.0, 0.104, dj_t, mat_trim_white))
+    # Tall Georgian plinth blocks at floor level so baseboards terminate cleanly!
+    dc_w = 0.104
+    dc_d = 0.040
+    for sgn_d, tag in [(-1.0, "L"), (1.0, "R")]:
+        cx_d = sgn_d * (door_hx + dc_w * 0.5 - 0.002)
+        static_arch.append(make_box(f"DoorPlinth_{tag}", cx_d, y_dtrim + 0.023, 0.098, dc_w + 0.006, 0.046, 0.196, mat_trim_white, bevel=0.004))
+        static_arch.append(make_fluted_casing(f"DoorCasingFluted_{tag}", cx_d, y_dtrim, 0.195, door_h - 0.002, dc_w, dc_d, mat_trim_white, normal_sign=1.0))
+        static_arch.append(make_rosette_corner_block(f"DoorRosette_{tag}", cx_d, y_dtrim + 0.003, door_h + 0.056, 0.114, 0.046, mat_trim_white, normal_sign=1.0))
+
+    # Stepped Classical Architrave & Crown Pediment Header across the top of the door!
+    door_hdr_prof = [
+        (0.000, door_h + 0.001),
+        (0.040, door_h + 0.001),
+        (0.042, door_h + 0.024),
+        (0.034, door_h + 0.040),
+        (0.034, door_h + 0.086),
+        (0.050, door_h + 0.100),
+        (0.070, door_h + 0.120),
+        (0.076, door_h + 0.134),
+        (0.000, door_h + 0.134),
+    ]
+    static_arch.append(make_profile_molding("DoorPedimentHeader", (-door_hx + 0.002, y_dtrim), (door_hx - 0.002, y_dtrim), door_hdr_prof, (0, 1), mat_trim_white))
+    door_cap_prof = [
+        (0.000, door_h + 0.114),
+        (0.056, door_h + 0.114),
+        (0.076, door_h + 0.130),
+        (0.082, door_h + 0.144),
+        (0.000, door_h + 0.144),
+    ]
+    static_arch.append(make_profile_molding("DoorPedimentCap", (-door_hx - 0.138, y_dtrim), (door_hx + 0.138, y_dtrim), door_cap_prof, (0, 1), mat_trim_white))
 
     # Side walls bolection wainscot panels
     for idx_s, py in enumerate([-1.85, -0.95, -0.05, 0.85, 1.65]):
@@ -1251,10 +1422,11 @@ def build_room():
     static_arch.append(make_box("MuntinH_Mid", 0.0, Y_WIN + 0.128, 1.72, (wx - jamb_t - 0.004) * 2.0, 0.024, 0.028, mat_trim_white, bevel=0.004))
 
     # 6. Heirloom 9-Drawer Figured Walnut Sideboard / Credenza along Right Wall
-    #    Kept as dedicated object Sideboard_Credenza (cast/receive live shadows + crisp specular brass knobs!)
-    #    while present in the Cycles scene during room_shell baking so the wall & parquet floor get authentic AO!
+    #    + Heirloom 6-Panel Figured Walnut Interior Door with Brass Hardware in Back Wall
+    #    Both present during Cycles room_shell baking so the walls, moldings & floor get authentic AO!
     sb_x, sb_y = 2.50, 0.42
     sideboard_obj = build_heirloom_sideboard(sb_x, sb_y, mat_walnut, mat_walnut_recess, mat_brass)
+    back_door_obj = build_back_wall_door(Y_BACK, mat_walnut, mat_walnut_recess, mat_brass, mat_silver)
 
     # Join static architectural shell & bake Cycles GI/AO lightmap so every carved molding & dentil gets authentic soft AO!
     room_shell = join_objects(static_arch, "Room_Architecture")
@@ -1266,10 +1438,11 @@ def build_room():
         samples=36,
         lights=[
             ("BakeRoomWarm", 'POINT', (0.0, 0.35, 1.55), 115.0, (1.0, 0.78, 0.52), 0.55),
+            ("BakeRoomRearWarm", 'POINT', (0.0, -1.30, 1.95), 95.0, (1.0, 0.80, 0.56), 0.65),
             ("BakeSconceL", 'POINT', (-1.71, 2.02, 1.96), 48.0, (1.0, 0.74, 0.42), 0.18),
             ("BakeSconceR", 'POINT', (1.71, 2.02, 1.96), 48.0, (1.0, 0.74, 0.42), 0.18),
             ("BakeSideboard", 'POINT', (2.42, 0.82, 1.15), 40.0, (1.0, 0.76, 0.44), 0.22),
-            ("BakeMoon", 'AREA', (0.0, 2.85, 1.75), 75.0, (0.45, 0.64, 1.0), 1.6),
+            ("BakeMoon", 'AREA', (0.0, 2.85, 1.75), 55.0, (0.50, 0.68, 1.0), 1.6),
         ],
     )
 
