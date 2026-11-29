@@ -11,18 +11,18 @@
 
 import * as THREE from 'three';
 import { OrbitControls } from 'three/addons/controls/OrbitControls.js';
-import { GatedAssetLoader } from './asset-loader.js?v=20261129-7';
-import { computeHanukkahNight, getHanukkahSchedule, isShabbatForSelection, resolveHanukkahSeasonYear } from './hanukkah-calendar.js?v=20261129-7';
-import { CandleFlameRig } from './flames.js?v=20261129-7';
-import { createWinterNightExterior } from './winter-window.js?v=20261129-7';
-import { HanukkahMusicPlayer } from './hanukkah-music.js?v=20261129-7';
-import { RoomSoundEffects } from './sfx.js?v=20261129-7';
-import { GeltCoinPhysics } from './coin-physics.js?v=20261129-7';
-import { ChallahClothCover } from './phys-cloth.js?v=20261129-7';
-import { VelvetCurtainPanel } from './curtain-cloth.js?v=20261129-7';
-import { MatchStrikeEffect } from './match-strike.js?v=20261129-7';
+import { GatedAssetLoader } from './asset-loader.js?v=20261129-8';
+import { computeHanukkahNight, getHanukkahSchedule, isShabbatForSelection, resolveHanukkahSeasonYear } from './hanukkah-calendar.js?v=20261129-8';
+import { CandleFlameRig } from './flames.js?v=20261129-8';
+import { createWinterNightExterior } from './winter-window.js?v=20261129-8';
+import { HanukkahMusicPlayer } from './hanukkah-music.js?v=20261129-8';
+import { RoomSoundEffects } from './sfx.js?v=20261129-8';
+import { GeltCoinPhysics } from './coin-physics.js?v=20261129-8';
+import { ChallahClothCover } from './phys-cloth.js?v=20261129-8';
+import { VelvetCurtainPanel } from './curtain-cloth.js?v=20261129-8';
+import { MatchStrikeEffect } from './match-strike.js?v=20261129-8';
 
-const ASSET_VERSION = '20261129-7';
+const ASSET_VERSION = '20261129-8';
 const vUrl = (path) => `${path}?v=${ASSET_VERSION}`;
 
 // Exact world heights matching Blender exports (1 unit = 1 meter)
@@ -120,6 +120,7 @@ const ASSET_MANIFEST = [
   { key: 'star_wall', type: 'glb', url: vUrl('assets/models/star_wall.glb'), label: 'Star of David Wall Medallion' },
   { key: 'star_window', type: 'glb', url: vUrl('assets/models/star_window.glb'), label: 'Window Star of David Ornament' },
   { key: 'rebbe_portrait', type: 'glb', url: vUrl('assets/models/rebbe_portrait.glb'), label: 'Framed Portrait of the Lubavitcher Rebbe' },
+  { key: 'jerusalem_sphere', type: 'glb', url: vUrl('assets/models/jerusalem_sphere.glb'), label: 'Frank Meisler Jerusalem Sphere' },
   { key: 'room_lightmap', type: 'texture', url: vUrl('assets/textures/room_lightmap.jpg'), label: 'Room GI/AO Lightmap', flipY: false },
   { key: 'table_lightmap', type: 'texture', url: vUrl('assets/textures/table_lightmap.jpg'), label: 'Table GI/AO Lightmap', flipY: false },
   { key: 'winter_backdrop', type: 'texture', url: vUrl('assets/textures/winter_night_backdrop.jpg'), label: 'Winter Night Sky Panorama', flipY: true },
@@ -172,10 +173,11 @@ const ROOM_TARGET_BOUNDS = {
   maxZ: 1.98,
 };
 
-// Solid wall-side furniture clearance AABBs (right-wall walnut sideboard + designer lamp)
+// Solid wall-side furniture clearance AABBs (right-wall walnut sideboard, designer lamp & Jerusalem Sphere)
 const ROOM_CAM_OBSTACLES = [
   { minX: 2.10, maxX: 2.85, minY: -0.05, maxY: 0.94, minZ: -1.32, maxZ: 0.48 },
   { minX: 2.18, maxX: 2.85, minY: 0.80, maxY: 1.48, minZ: -1.18, maxZ: -0.58 },
+  { minX: 2.18, maxX: 2.85, minY: 0.80, maxY: 1.16, minZ: -0.46, maxZ: -0.06 },
 ];
 
 // Axial spin angle (radians) that puts each Hebrew letter facing straight UP
@@ -284,6 +286,10 @@ class HanukkahApp {
     this.votiveFlames = [];
     this.lights = {};
     this.windowStar = null;
+    this.jerusalemSphereRoot = null;
+    this.jerusalemSphereCity = null;
+    this.jerusalemSphereSpinning = false;
+    this.jerusalemSphereSpeed = 0.0;
 
     // Camera transition & room-containment auto-zoom state
     this.camLerp = null;
@@ -378,6 +384,7 @@ class HanukkahApp {
       toggleRebbeSpeech: () => this.toggleRebbeSpeech(),
       stopRebbeSpeech: () => this.stopRebbeSpeech(true),
       toggleCurtain: (idx = 0) => (this.curtainPanels[idx] ? this.curtainPanels[idx].toggle() : null),
+      toggleJerusalemSphere: () => this.toggleJerusalemSphere(),
       toggleRoomLamps: () => this.toggleRoomLamps(),
       toggleMusic: () => this.musicPlayer.toggle(),
       nextTrack: () => this.musicPlayer.nextTrack(),
@@ -391,6 +398,7 @@ class HanukkahApp {
         musicTrack: this.musicPlayer.currentTrack.title,
         rebbeSpeaking: Boolean(this.rebbeSpeechActive || this.sfx.isRebbeSpeaking()),
         curtainsClosed: this.curtainPanels.map((p) => p.isClosed),
+        jerusalemSphereSpinning: this.jerusalemSphereSpinning,
         roomLightsOff: this.roomLightsOff,
         isShabbat: isShabbatForSelection(this.activeNight, this.mode, this.getEffectiveNow(), this.previewYear),
         wineLevel: this.wineLevel,
@@ -1207,6 +1215,35 @@ class HanukkahApp {
     this.scene.add(starWin);
     this.windowStar = starWin;
 
+    // Frank Meisler — THATCHER JERUSALEM SPHERE (K150, H 26 x W 15 x L 14 cm)
+    // Placed prominently on the right-wall walnut sideboard (Y = 0.822 m) beside the lamp,
+    // clickable to toggle slow stately rotation on its 24K gold revolving rod!
+    if (assets.models.jerusalem_sphere) {
+      const sphereRoot = enableShadows(assets.models.jerusalem_sphere.scene, 1.55);
+      sphereRoot.position.set(2.42, 0.822, -0.26);
+      sphereRoot.rotation.y = -Math.PI * 0.5 + 0.14; // face hero catalog side & Frank Meisler signature cleanly into the room!
+      sphereRoot.traverse((obj) => {
+        if (obj.name && obj.name.includes('Sphere_City_Revolving')) {
+          this.jerusalemSphereCity = obj;
+        }
+        if (obj.isMesh && obj.material) {
+          const mats = Array.isArray(obj.material) ? obj.material : [obj.material];
+          for (const m of mats) {
+            if (m.name && m.name.includes('MeislerGoldSignature')) {
+              m.transparent = true;
+              m.alphaTest = 0.12;
+              m.depthWrite = false;
+              m.emissive = new THREE.Color(0xc99c38);
+              m.emissiveIntensity = 0.28;
+            }
+          }
+        }
+      });
+      this.jerusalemSphereRoot = sphereRoot;
+      this.registerInteractive(sphereRoot, 'jerusalem_sphere');
+      this.scene.add(sphereRoot);
+    }
+
     // 9. Photorealistic Dynamic Lighting Rig (Warm Candlelight + Cool Winter Moonlight)
     this.setupLighting();
 
@@ -1274,6 +1311,11 @@ class HanukkahApp {
     sideboardLamp.position.set(2.38, 1.24, -0.88);
     this.scene.add(sideboardLamp);
 
+    // Warm gallery accent light highlighting the 24K gold & silver relief of the Frank Meisler Jerusalem Sphere
+    const sphereGalleryKey = new THREE.PointLight(0xffe6bc, 0.62, 1.85, 2.0);
+    sphereGalleryKey.position.set(2.14, 1.22, -0.20);
+    this.scene.add(sphereGalleryKey);
+
     // Cool sapphire winter moonlight streaming softly through the snowy window!
     const moonLight = new THREE.DirectionalLight(0x74a4ff, 0.68);
     moonLight.position.set(-0.7, 2.55, -3.4);
@@ -1308,6 +1350,7 @@ class HanukkahApp {
       sconceL,
       sconceR,
       sideboardLamp,
+      sphereGalleryKey,
       moonLight,
     };
   }
@@ -1962,6 +2005,19 @@ class HanukkahApp {
     );
   }
 
+  toggleJerusalemSphere() {
+    this.jerusalemSphereSpinning = !this.jerusalemSphereSpinning;
+    this.sfx.playChime(this.jerusalemSphereSpinning ? 1174.66 : 880.0);
+    this.showActionToast(
+      '🌍',
+      this.jerusalemSphereSpinning ? 'Frank Meisler — Jerusalem Sphere' : 'Jerusalem Sphere Paused',
+      this.jerusalemSphereSpinning
+        ? 'The 24K gold & silver Old City of Jerusalem revolves slowly on its rod — click again to stop'
+        : 'Click the sculpture anytime to resume revolving the Old City of Jerusalem'
+    );
+    return this.jerusalemSphereSpinning;
+  }
+
   toggleRoomLamps() {
     // On Shabbat (computed dynamically from the selected date), electric lights cannot be switched off!
     if (isShabbatForSelection(this.activeNight, this.mode, this.getEffectiveNow(), this.previewYear)) {
@@ -2066,6 +2122,9 @@ class HanukkahApp {
         break;
       case 'lamps':
         this.toggleRoomLamps();
+        break;
+      case 'jerusalem_sphere':
+        this.toggleJerusalemSphere();
         break;
       case 'curtain':
         if (info.panel) {
@@ -2417,6 +2476,7 @@ class HanukkahApp {
     if (this.lights.sconceL) this.lights.sconceL.intensity = 0.72 * on;
     if (this.lights.sconceR) this.lights.sconceR.intensity = 0.72 * on;
     if (this.lights.sideboardLamp) this.lights.sideboardLamp.intensity = 0.65 * on;
+    if (this.lights.sphereGalleryKey) this.lights.sphereGalleryKey.intensity = 0.62 * on;
     if (this.lights.hemi) this.lights.hemi.intensity = 0.24 * on + 0.032 * off;
     if (this.lights.silverRimFill) this.lights.silverRimFill.intensity = 0.42 * on;
     this.scene.environmentIntensity = 1.0 * on + 0.16 * off;
@@ -2549,6 +2609,18 @@ class HanukkahApp {
       const p = 1.0 - this.starWallSpin / 1.2;
       const ease = 1.0 - Math.pow(1.0 - p, 3.0);
       this.starWallR.rotation.z = ease * (Math.PI / 3.0); // 60 deg hexagram symmetry!
+    }
+    // Frank Meisler Thatcher Jerusalem Sphere smooth stately rotation on its 24K gold revolving rod
+    if (this.jerusalemSphereCity) {
+      const targetSpeed = this.jerusalemSphereSpinning ? 0.36 : 0.0;
+      const ramp = 1.0 - Math.exp(-dt * 4.5);
+      this.jerusalemSphereSpeed += (targetSpeed - this.jerusalemSphereSpeed) * ramp;
+      if (!this.jerusalemSphereSpinning && Math.abs(this.jerusalemSphereSpeed) < 0.001) {
+        this.jerusalemSphereSpeed = 0.0;
+      }
+      if (this.jerusalemSphereSpeed > 0.0) {
+        this.jerusalemSphereCity.rotation.y = (this.jerusalemSphereCity.rotation.y + this.jerusalemSphereSpeed * dt) % (Math.PI * 2.0);
+      }
     }
     // Live real-fabric velvet curtains (sliding rings, tieback cord wrap/release, spring-damper cloth lag!)
     if (this.curtainPanels && this.curtainPanels.length) {
