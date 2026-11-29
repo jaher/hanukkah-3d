@@ -1033,18 +1033,7 @@ def build_back_wall_door(y_back, mat_walnut, mat_recess, mat_brass, mat_silver):
         hinge.location = (-0.436, y_front + 0.004, h_z - 0.046)
         parts.append(hinge)
 
-    # 4. Traditional tilted silver & brass Mezuzah case on the upper-right doorpost (ZERO cap/body coplanar overlap!)
-    mez_parts = []
-    mez_body = make_box("MezuzahBody", 0.0, 0.0, 0.0, 0.016, 0.014, 0.092, mat_silver, bevel=0.003)
-    mez_cap_t = make_box("MezuzahCapT", 0.0, 0.0, 0.052, 0.022, 0.018, 0.012, mat_brass, bevel=0.002)
-    mez_cap_b = make_box("MezuzahCapB", 0.0, 0.0, -0.052, 0.022, 0.018, 0.012, mat_brass, bevel=0.002)
-    mez_parts.extend([mez_body, mez_cap_t, mez_cap_b])
-    mez = join_objects(mez_parts, "DoorMezuzah")
-    # Mount cleanly flush on the fluted door casing face, tilted traditionally inward (~22 deg)
-    mez.location = (0.506, y_back + 0.043, 1.48)
-    mez.rotation_euler = (0.0, math.radians(-22.0), 0.0)
-    parts.append(mez)
-
+    # Note: Frank Meisler Jerusalem Mezuzah (F210) is loaded as dedicated interactive GLB (jerusalem_mezuzah.glb)
     door_obj = join_objects(parts, "BackDoor_Heirloom")
     set_smooth(door_obj, 22.0)
     return door_obj
