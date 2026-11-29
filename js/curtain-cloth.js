@@ -93,17 +93,17 @@ export class VelvetCurtainPanel {
       this.group.add(ring);
     }
 
-    // 3. Outer wall tieback rosette/hook (sits cleanly outside the outer curtain edge on the wall)
-    this.hookPos = new THREE.Vector3(this.side * 1.530, this.yTie + 0.032, -2.178);
-    const hookMesh = new THREE.Mesh(new THREE.SphereGeometry(0.017, 14, 10), ringMat);
-    hookMesh.scale.set(1.0, 1.0, 0.65);
-    hookMesh.position.copy(this.hookPos);
-    hookMesh.castShadow = true;
-    this.group.add(hookMesh);
+    // 3. Sculpted antique-brass metal tieback wall hook / rosette cleat mounted flush on the wall
+    //    right beside the outer edge of the curtain (between the chair rail and upper picture molding!)
+    this.hookWallPos = new THREE.Vector3(this.side * 1.565, 0.948, -2.200);
+    // Exact curved J-hook saddle cradle where BOTH rope ends anchor/hook behind the finial knob!
+    this.hookPos = new THREE.Vector3(this.side * 1.565, 0.944, -2.142);
+    this.hookGroup = this._buildMetalTiebackHook();
+    this.group.add(this.hookGroup);
 
-    // 4. Live animated braided gold tieback rope (physically wraps & unwraps around the open inner edge —
-    //    NEVER passes through the curtain fabric at any point during tying or untying!)
-    this.tieSegs = 40;
+    // 4. Live animated braided gold tieback rope anchored permanently to the metal wall hook
+    //    (physically wraps & unwraps around the open inner edge — NEVER passes through the curtain!)
+    this.tieSegs = 44;
     this.tieRadSegs = 8;
     this.tieRadius = 0.0082;
     this.tieGeo = this._buildTiebackTubeGeometry();
@@ -125,6 +125,66 @@ export class VelvetCurtainPanel {
     this._syncTiebackCord(0.0);
 
     parent.add(this.group);
+  }
+
+  /** Sculpted antique-brass classical rosette backplate + curved J-hook arm + turned finial ball mounted on the wall! */
+  _buildMetalTiebackHook() {
+    const grp = new THREE.Group();
+    grp.name = this.side < 0 ? 'LiveCurtain_Left_WallHook' : 'LiveCurtain_Right_WallHook';
+    grp.position.copy(this.hookWallPos);
+
+    const brassMat = new THREE.MeshStandardMaterial({
+      name: 'CurtainTiebackBrass',
+      color: new THREE.Color(0xdcb458),
+      metalness: 0.90,
+      roughness: 0.24,
+    });
+
+    // 1. Stepped classical circular wall rosette backplate flush against Z = -2.200
+    const platePts = [
+      new THREE.Vector2(0.001, 0.000),
+      new THREE.Vector2(0.026, 0.000),
+      new THREE.Vector2(0.026, 0.004),
+      new THREE.Vector2(0.021, 0.006),
+      new THREE.Vector2(0.019, 0.009),
+      new THREE.Vector2(0.012, 0.011),
+      new THREE.Vector2(0.008, 0.014),
+      new THREE.Vector2(0.001, 0.014),
+    ];
+    const plateGeo = new THREE.LatheGeometry(platePts, 24);
+    plateGeo.rotateX(Math.PI * 0.5); // axis along +Z into the room
+    const plate = new THREE.Mesh(plateGeo, brassMat);
+    plate.castShadow = true;
+    plate.receiveShadow = true;
+    grp.add(plate);
+
+    // 2. Graceful curved J-hook holdback arm projecting forward into the room with a saddle cradle for the rope!
+    const armCurve = new THREE.CatmullRomCurve3([
+      new THREE.Vector3(0, 0.000, 0.010),
+      new THREE.Vector3(0, -0.008, 0.036),
+      new THREE.Vector3(0, -0.012, 0.058), // saddle cradle at Z = -2.142 where braided cord rests!
+      new THREE.Vector3(0, -0.002, 0.080),
+      new THREE.Vector3(0, 0.013, 0.094),  // upturned front tip holding rope securely on the hook!
+    ]);
+    const armGeo = new THREE.TubeGeometry(armCurve, 20, 0.0052, 10, false);
+    const arm = new THREE.Mesh(armGeo, brassMat);
+    arm.castShadow = true;
+    arm.receiveShadow = true;
+    grp.add(arm);
+
+    // 3. Turned collar ring & brass finial ball on the front hook tip
+    const collar = new THREE.Mesh(new THREE.TorusGeometry(0.0072, 0.0022, 8, 16), brassMat);
+    collar.position.set(0, 0.011, 0.091);
+    collar.rotation.x = Math.PI * 0.25;
+    collar.castShadow = true;
+    grp.add(collar);
+
+    const finial = new THREE.Mesh(new THREE.SphereGeometry(0.0108, 16, 12), brassMat);
+    finial.position.set(0, 0.016, 0.098);
+    finial.castShadow = true;
+    grp.add(finial);
+
+    return grp;
   }
 
   _buildSideKnotAndTassels(tieMat) {
@@ -444,22 +504,25 @@ export class VelvetCurtainPanel {
       colEnvFrontZ[i] = localMax;
     }
 
-    // Sample a point along the non-intersecting physical wrap path u in [0, 1]
-    // (u = 0 at outer wall hook -> strictly behind -> around open inner edge -> strictly in front -> u = 1 at outer knot)
+    // Sample a point along the non-intersecting physical wrap path u in [0, 1] anchored at the metal wall hook:
+    //  - Zone 1 (0.00..0.38): leaves metal hook saddle -> tucks behind curtain -> behind clearInnerOut
+    //  - Zone 2 (0.38..0.54): curves snugly AROUND the open inner edge right at row jTie
+    //  - Zone 3 (0.54..0.90): sweeps snugly across the FRONT of the gathered folds (clearInnerOut -> clearOuterOut)
+    //  - Zone 4 (0.90..1.00): clears past outer edge and hooks cleanly back onto the metal wall hook saddle!
     const sampleWrapPath = (u) => {
-      if (u <= 0.40) {
-        // Zone 1: strictly BEHIND the curtain fabric (outer wall hook -> behind clearInnerOut)
-        const f = u / 0.40;
-        const moveF = Math.min(1.0, f / 0.90);
-        const fe = smoothstep(0.0, 1.0, moveF);
+      if (u <= 0.38) {
+        // Zone 1: metal hook saddle -> backward while strictly outside outerOut -> strictly behind curtain to clearInnerOut
+        const f = u / 0.38;
+        const backDip = smoothstep(0.0, 0.16, f);
+        const moveF = smoothstep(0.16, 0.90, f);
         const out = hookOut + (clearInnerOut - hookOut) * moveF;
-        const y = this.hookPos.y + (this.yTie - this.hookPos.y) * fe;
-        const z = this.hookPos.z + (behindZ - this.hookPos.z) * smoothstep(0.0, 0.05, f);
+        const y = this.hookPos.y + (this.yTie - this.hookPos.y) * moveF;
+        const z = this.hookPos.z + (behindZ - this.hookPos.z) * backDip;
         return new THREE.Vector3(s * out, y, z);
       }
-      if (u <= 0.56) {
+      if (u <= 0.54) {
         // Zone 2: curves snugly AROUND the open inner edge right at row jTie (zero floating loop!)
-        const f = (u - 0.40) / 0.16;
+        const f = (u - 0.38) / 0.16;
         const theta = f * Math.PI;
         const midZ = 0.5 * (behindZ + frontClearZ);
         const halfDepth = 0.5 * (frontClearZ - behindZ);
@@ -468,35 +531,39 @@ export class VelvetCurtainPanel {
         const z = midZ - halfDepth * Math.cos(theta);
         return new THREE.Vector3(s * out, y, z);
       }
-      // Zone 3: sweeps snugly across the FRONT of the gathered folds (clearInnerOut -> clearOuterOut)
-      const f = (u - 0.56) / 0.44; // 0 = inner edge -> 1 = outer side knot
-      const colF = (1.0 - f) * this.nx; // nx (inner) -> 0 (outer)
-      const c0 = Math.min(this.nx, Math.max(0, Math.floor(colF)));
-      const c1 = Math.min(this.nx, c0 + 1);
-      const frac = colF - c0;
-      const sampledOut = colOut[c0] + (colOut[c1] - colOut[c0]) * frac;
-      const sampledEnvZ = colEnvFrontZ[c0] + (colEnvFrontZ[c1] - colEnvFrontZ[c0]) * frac;
+      if (u <= 0.90) {
+        // Zone 3: sweeps snugly across the FRONT of the gathered folds (clearInnerOut -> clearOuterOut)
+        const f = (u - 0.54) / 0.36; // 0 = inner edge -> 1 = just outside outer curtain edge
+        const colF = (1.0 - f) * this.nx; // nx (inner) -> 0 (outer)
+        const c0 = Math.min(this.nx, Math.max(0, Math.floor(colF)));
+        const c1 = Math.min(this.nx, c0 + 1);
+        const frac = colF - c0;
+        const sampledOut = colOut[c0] + (colOut[c1] - colOut[c0]) * frac;
+        const sampledEnvZ = colEnvFrontZ[c0] + (colEnvFrontZ[c1] - colEnvFrontZ[c0]) * frac;
 
-      const innerBlend = 1.0 - smoothstep(0.0, 0.14, f);
-      const outerBlend = smoothstep(0.86, 1.0, f);
-      const out = sampledOut + (clearInnerOut - sampledOut) * innerBlend + (clearOuterOut - sampledOut) * outerBlend;
+        const innerBlend = 1.0 - smoothstep(0.0, 0.14, f);
+        const outerBlend = smoothstep(0.84, 1.0, f);
+        const out = sampledOut + (clearInnerOut - sampledOut) * innerBlend + (clearOuterOut - sampledOut) * outerBlend;
 
-      // Hug front pleats snugly while remaining strictly in front of EVERY pleat crest!
-      const localFrontZ = sampledEnvZ + r + 0.006;
-      const z = Math.max(localFrontZ, frontClearZ - 0.004 * (1.0 - innerBlend));
-
-      // Gentle cradle slope rising cleanly toward the outer side knot
-      const y = this.yTie + 0.014 * f - 0.008 * Math.sin(f * Math.PI);
+        const localFrontZ = sampledEnvZ + r + 0.006;
+        const z = Math.max(localFrontZ, frontClearZ - 0.004 * (1.0 - innerBlend));
+        const y = this.yTie - 0.006 * Math.sin(f * Math.PI);
+        return new THREE.Vector3(s * out, y, z);
+      }
+      // Zone 4: strictly OUTSIDE outer curtain edge -> hooks back cleanly onto the metal wall hook saddle!
+      const f = (u - 0.90) / 0.10;
+      const fe = smoothstep(0.0, 1.0, f);
+      const out = clearOuterOut + (hookOut - clearOuterOut) * smoothstep(0.0, 0.72, f);
+      const z = frontClearZ + ((this.hookPos.z + 0.008) - frontClearZ) * smoothstep(0.25, 1.0, f);
+      const y = this.yTie + ((this.hookPos.y + 0.004) - this.yTie) * fe;
       return new THREE.Vector3(s * out, y, z);
     };
 
     // Subtle breeze sway on the hanging outer tail slack
     const sway = Math.sin(elapsed * 2.0 + this.phaseSeed) * 0.004 * (1.0 - wrapFrac + 0.3 * this.rippleImpulse);
-    const slackLen = 0.23 * (1.0 - wrapFrac); // hanging drop below wall hook when untied (0 when fully tied)
+    const slackLen = 0.21 * (1.0 - wrapFrac); // hanging drop straight down from metal wall hook when untied
 
-    // Construct the continuous 3D rope curve:
-    //  - First part: hanging tail outside the outer curtain edge (from bottom of hanging loop up to wall hook)
-    //  - Second part: wrapped portion from wall hook (u = 0) to the moving knot end (u = wrapFrac)
+    // Construct the continuous 3D rope curve anchored on the metal wall hook:
     const segs = this.tieSegs;
     const pts = [];
     const slackFrac = 1.0 - wrapFrac;
@@ -504,44 +571,44 @@ export class VelvetCurtainPanel {
     for (let k = 0; k <= segs; k++) {
       const t = k / segs;
       if (wrapFrac <= 0.001) {
-        // Fully untied: compact hanging loop strictly OUTSIDE the outer curtain edge at hookPos!
+        // Fully untied: braided cord hangs neatly in a vertical loop straight down from the metal wall hook saddle!
         const ang = t * Math.PI * 2.0;
-        const up = 0.5 - 0.5 * Math.cos(ang); // 0 at bottom knot -> 1 at wall hook -> 0 at bottom knot
-        const spread = Math.sin(ang) * 0.012;
-        const px = s * (hookOut + 0.012 * (1.0 - up)) + spread + sway * (1.0 - up);
-        const py = (this.hookPos.y - 0.165) + 0.165 * up;
-        const pz = (this.hookPos.z + 0.036) + (this.hookPos.z - (this.hookPos.z + 0.036)) * up + 0.006 * Math.sin(up * Math.PI);
+        const up = 0.5 - 0.5 * Math.cos(ang); // 0 at bottom knot -> 1 at metal hook saddle -> 0 at bottom knot
+        const spread = Math.sin(ang) * 0.011;
+        const px = this.hookPos.x + spread + sway * (1.0 - up);
+        const py = (this.hookPos.y - 0.180) + 0.180 * up;
+        const pz = (this.hookPos.z + 0.006) + 0.006 * Math.sin(up * Math.PI);
         pts.push(new THREE.Vector3(px, py, pz));
       } else if (t < slackFrac) {
-        // Hanging slack tail strictly OUTSIDE the outer curtain edge rising smoothly up to the wall hook!
-        const f = slackFrac > 1e-4 ? t / slackFrac : 1.0; // 0 = hanging tail bottom -> 1 = wall hook
-        const px = s * (hookOut + 0.010 * (1.0 - f)) + sway * (1.0 - f);
+        // Hanging slack tail dropping straight down from the metal wall hook saddle (strictly outside curtain!)
+        const f = slackFrac > 1e-4 ? t / slackFrac : 1.0; // 0 = hanging tail bottom -> 1 = metal hook saddle
+        const px = this.hookPos.x + sway * (1.0 - f);
         const py = (this.hookPos.y - slackLen) + slackLen * f;
-        const pz = (this.hookPos.z + 0.018 * (1.0 - f));
+        const pz = this.hookPos.z + 0.004 * (1.0 - f);
         pts.push(new THREE.Vector3(px, py, pz));
       } else {
-        // Active wrapped rope smoothly following sampleWrapPath from wall hook (u=0) -> moving free end (u=wrapFrac)!
+        // Active wrapped rope smoothly following sampleWrapPath from metal hook (u=0) -> moving free end (u=wrapFrac)!
         const f = wrapFrac > 1e-4 ? (t - slackFrac) / wrapFrac : 1.0;
         const u = Math.max(0.0, Math.min(1.0, f * wrapFrac));
         pts.push(sampleWrapPath(u));
       }
     }
 
-    // Place sculpted gold knot & twin tassels right on the moving free end of the rope,
-    // nudged slightly outward along the local clearance normal so even the 16 mm knot never clips fabric!
+    // Place sculpted gold knot & twin tassels right on the moving free end of the rope:
+    //  - When tied (wrapFrac = 1.0): hangs directly off the antique-brass metal wall hook!
+    //  - When untied (wrapFrac = 0.0): hangs gracefully at the bottom of the loop dangling from the brass hook!
     const endPt = pts[segs].clone();
     if (wrapFrac <= 0.001) {
-      // Resting cleanly at the bottom of the hanging wall-hook loop
-      endPt.set(s * (hookOut + 0.012) + sway, this.hookPos.y - 0.165, this.hookPos.z + 0.038);
-    } else if (wrapFrac < 0.40) {
-      // Strictly behind the curtain -> keep knot clearance behind back pleats
+      endPt.set(this.hookPos.x + sway, this.hookPos.y - 0.180, this.hookPos.z + 0.010);
+    } else if (wrapFrac < 0.38) {
       endPt.z = Math.min(endPt.z, minBackZ - 0.026);
-    } else if (wrapFrac < 0.56) {
-      // Turning around open inner edge in empty air -> keep strictly inward of inner edge
+    } else if (wrapFrac < 0.54) {
       endPt.x = s * Math.min(endPt.x * s, innerOut - 0.028);
-    } else {
-      // Sweeping across front / tied at outer side -> keep cleanly in front of pleats!
+    } else if (wrapFrac < 0.90) {
       endPt.z += 0.006;
+    } else {
+      // Settling cleanly onto the metal hook saddle just behind the turned brass finial ball!
+      endPt.z += 0.005;
     }
     this.knotGroup.position.copy(endPt);
 
