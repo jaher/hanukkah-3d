@@ -23,7 +23,7 @@ import urllib.parse
 import urllib.request
 from http.server import SimpleHTTPRequestHandler, ThreadingHTTPServer
 
-WORKSPACE = "/workspace"
+WORKSPACE = os.path.dirname(os.path.dirname(os.path.abspath(__file__)))
 
 
 class QuietHandler(SimpleHTTPRequestHandler):

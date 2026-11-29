@@ -140,13 +140,13 @@ def build_heirloom_sideboard(sb_x, sb_y, mat_walnut, mat_recess, mat_brass):
     parts.append(make_wood_box("SB_TopSlab", sb_x - 0.008, sb_y, 0.809, 0.530, 1.520, 0.026, mat_walnut, grain_axis='Y', uv_scale=0.82, uv_offset=(0.12, 0.25), bevel=0.005))
     parts.append(make_wood_box("SB_TopCornice", sb_x - 0.002, sb_y, 0.789, 0.496, 1.476, 0.014, mat_walnut, grain_axis='Y', uv_scale=0.85, uv_offset=(0.37, 0.61), bevel=0.003))
 
-    # 2. Dark recessed carcass body (creates genuine dark shadow gaps between every drawer & stile!)
-    parts.append(make_wood_box("SB_CarcassCore", sb_x + 0.009, sb_y, 0.464, 0.470, 1.428, 0.638, mat_recess, grain_axis='Y', uv_scale=0.85, bevel=0.002))
+    # 2. Dark recessed carcass body (creates genuine dark shadow gaps between every drawer & stile; inset 3 mm from rear!)
+    parts.append(make_wood_box("SB_CarcassCore", sb_x + 0.006, sb_y, 0.464, 0.464, 1.422, 0.634, mat_recess, grain_axis='Y', uv_scale=0.85, bevel=0.002))
 
     # 3. Stepped lower plinth base molding (Z = 0.132..0.174 m)
     parts.append(make_wood_box("SB_PlinthBase", sb_x - 0.004, sb_y, 0.153, 0.496, 1.464, 0.042, mat_walnut, grain_axis='Y', uv_scale=0.88, uv_offset=(0.54, 0.18), bevel=0.004))
 
-    # 4. Face frame: 4 vertical walnut pilasters (vertical Z grain!) + horizontal divider rails (horizontal Y grain!)
+    # 4. Face frame: 4 vertical walnut pilasters (vertical Z grain!) + horizontal divider rails recessed 3 mm behind stiles (ZERO coplanar overlap!)
     stile_ys = [sb_y - 0.696, sb_y - 0.228, sb_y + 0.228, sb_y + 0.696]
     for idx_s, sy in enumerate(stile_ys):
         sw = 0.046 if idx_s in (0, 3) else 0.038
@@ -155,10 +155,10 @@ def build_heirloom_sideboard(sb_x, sb_y, mat_walnut, mat_recess, mat_brass):
                 f"SB_Stile_{idx_s}",
                 x_stile_front + 0.012,
                 sy,
-                0.476,
+                0.477,
                 0.024,
                 sw,
-                0.612,
+                0.606,
                 mat_walnut,
                 grain_axis='Z',
                 uv_scale=0.92,
@@ -167,15 +167,15 @@ def build_heirloom_sideboard(sb_x, sb_y, mat_walnut, mat_recess, mat_brass):
             )
         )
 
-    for idx_r, (rz, rh) in enumerate([(0.774, 0.016), (0.616, 0.018), (0.404, 0.018), (0.179, 0.014)]):
+    for idx_r, (rz, rh) in enumerate([(0.772, 0.014), (0.616, 0.018), (0.404, 0.018), (0.181, 0.012)]):
         parts.append(
             make_wood_box(
                 f"SB_Rail_{idx_r}",
-                x_stile_front + 0.010,
+                x_stile_front + 0.013,
                 sb_y,
                 rz,
-                0.020,
-                1.434,
+                0.018,
+                1.430,
                 rh,
                 mat_walnut,
                 grain_axis='Y',
@@ -305,17 +305,17 @@ def build_heirloom_sideboard(sb_x, sb_y, mat_walnut, mat_recess, mat_brass):
                 bevel=0.002,
             )
         )
-        # Front & rear vertical side stiles (vertical Z grain!)
+        # Front & rear vertical side stiles (vertical Z grain! Height stops 3 mm below cornice!)
         for sx_off, s_xtag in ((-0.210, "F"), (0.214, "B")):
             parts.append(
                 make_wood_box(
                     f"SB_SideStile_{s_tag}_{s_xtag}",
                     sb_x + sx_off,
                     y_side,
-                    0.476,
+                    0.477,
                     0.052,
                     0.018,
-                    0.610,
+                    0.604,
                     mat_walnut,
                     grain_axis='Z',
                     uv_scale=0.92,
@@ -323,15 +323,15 @@ def build_heirloom_sideboard(sb_x, sb_y, mat_walnut, mat_recess, mat_brass):
                     bevel=0.0025,
                 )
             )
-        # Top & bottom horizontal side rails (horizontal X grain!)
-        for rz, rh, r_tag in ((0.752, 0.056, "T"), (0.200, 0.056, "B")):
+        # Top & bottom horizontal side rails (butt strictly between front & rear stiles — ZERO coplanar overlap!)
+        for rz, rh, r_tag in ((0.750, 0.056, "T"), (0.204, 0.056, "B")):
             parts.append(
                 make_wood_box(
                     f"SB_SideRail_{s_tag}_{r_tag}",
                     sb_x + 0.002,
                     y_side,
                     rz,
-                    0.376,
+                    0.368,
                     0.018,
                     rh,
                     mat_walnut,
@@ -950,46 +950,55 @@ def build_back_wall_door(y_back, mat_walnut, mat_recess, mat_brass, mat_silver):
     # Dark reveal shadow backing behind the 3 mm perimeter door gap (zero light leaks!)
     parts.append(make_box("DoorShadowBack", 0.0, y_back - 0.088, 1.070, 0.940, 0.016, 2.150, mat_recess))
 
-    # Solid perimeter stiles (vertical wood grain Z) & center mullion
+    # Solid perimeter stiles (vertical wood grain Z) — X in [-0.437, -0.321] and [+0.321, +0.437]
+    # Every rail, mullion, panel back, sticking molding, and raised panel field is strictly
+    # non-overlapping with explicit >= 2 mm depth separation by construction (ZERO coplanar z-fighting!).
     stile_w = 0.116
     parts.append(make_wood_box("DoorStile_L", -0.437 + stile_w * 0.5, y_leaf, 1.062, stile_w, t_leaf, 2.116, mat_walnut, grain_axis='Z', uv_scale=0.85, uv_offset=(0.12, 0.04), bevel=0.003))
     parts.append(make_wood_box("DoorStile_R", 0.437 - stile_w * 0.5, y_leaf, 1.062, stile_w, t_leaf, 2.116, mat_walnut, grain_axis='Z', uv_scale=0.85, uv_offset=(0.64, 0.19), bevel=0.003))
-    parts.append(make_wood_box("DoorMullion_C", 0.0, y_leaf, 1.062, 0.084, t_leaf, 1.820, mat_walnut, grain_axis='Z', uv_scale=0.85, uv_offset=(0.38, 0.27), bevel=0.0025))
 
-    # Horizontal rails (horizontal wood grain X): bottom kick rail, lock rail, upper frieze rail, top rail
-    inner_w = 0.874 - 2.0 * stile_w + 0.004  # 0.646 m
+    # Horizontal rails (horizontal wood grain X) — butt strictly edge-to-edge between stiles (X in [-0.321, +0.321])!
+    inner_w = 0.874 - 2.0 * stile_w  # exact 0.642 m -> ZERO overlap with stiles!
     rails = [
-        ("DoorRail_Bot", 0.112, 0.216, 0.15),
-        ("DoorRail_Lock", 0.960, 0.176, 0.43),
-        ("DoorRail_Mid", 1.610, 0.118, 0.71),
-        ("DoorRail_Top", 2.046, 0.148, 0.29),
+        ("DoorRail_Bot", 0.112, 0.216, 0.15),   # Z in [0.004, 0.220]
+        ("DoorRail_Lock", 0.960, 0.176, 0.43),  # Z in [0.872, 1.048]
+        ("DoorRail_Mid", 1.610, 0.118, 0.71),   # Z in [1.551, 1.669]
+        ("DoorRail_Top", 2.046, 0.148, 0.29),   # Z in [1.972, 2.120]
     ]
     for rname, rz, rh, uoff in rails:
         parts.append(make_wood_box(rname, 0.0, y_leaf, rz, inner_w, t_leaf, rh, mat_walnut, grain_axis='X', uv_scale=0.85, uv_offset=(uoff, rz * 0.2), bevel=0.003))
 
-    # 6 Genuine Stepped Raised Beveled Panels (2 bottom, 2 tall middle, 2 smaller upper Georgian panels!)
+    # 6 Genuine Stepped Raised Beveled Panels + 3 discrete center mullions strictly between rails (ZERO overlap!)
     panel_rows = [
-        # (tag, z_bot, z_top)
+        # (tag, z_bot, z_top) — exact clear heights between horizontal rails
         ("Bot", 0.220, 0.872),
         ("Mid", 1.048, 1.551),
         ("Top", 1.669, 1.972),
     ]
-    col_xs = [("L", -0.1815), ("R", 0.1815)]  # each panel bay width = 0.279 m
+    col_xs = [("L", -0.1815), ("R", 0.1815)]  # each panel bay clear width = 0.279 m (X in [-0.321,-0.042] & [0.042,0.321])
     bay_w = 0.279
+    mull_w = 0.084
     for rtag, zb, zt in panel_rows:
         zc = 0.5 * (zb + zt)
         bh = zt - zb
+        # Discrete vertical center mullion strictly between zb and zt (ZERO coplanar crossing with rails!)
+        parts.append(make_wood_box(f"DoorMullion_{rtag}", 0.0, y_leaf, zc, mull_w, t_leaf, bh, mat_walnut, grain_axis='Z', uv_scale=0.85, uv_offset=(0.38, zc * 0.25), bevel=0.0025))
         for ctag, cx in col_xs:
-            # Dark recessed shadow throat behind panel edge
-            parts.append(make_wood_box(f"DoorPanBack_{rtag}_{ctag}", cx, y_leaf - 0.002, zc, bay_w + 0.006, 0.020, bh + 0.006, mat_walnut, grain_axis='Z', uv_scale=0.90, uv_offset=(cx + 0.4, zc * 0.3), bevel=0.002))
-            # Outer beveled molding frame lip around panel pocket
-            m_t = 0.018
+            # Layer 1: Deep recessed panel back pocket (front face at y_front - 0.015; inset 1.5 mm from stile/rail edges)
+            parts.append(make_wood_box(f"DoorPanBack_{rtag}_{ctag}", cx, y_front - 0.023, zc, bay_w - 0.003, 0.016, bh - 0.003, mat_walnut, grain_axis='Z', uv_scale=0.90, uv_offset=(cx + 0.4, zc * 0.3), bevel=0.0015))
+            # Layer 2: Stepped recessed molding frame lip (front face at y_front - 0.006 -> 6 mm behind rails/stiles!)
+            # Vertical sticks span clear height; horizontal sticks butt strictly between vertical sticks (ZERO corner overlap!)
+            m_t = 0.016
+            stick_d = 0.009  # spans y in [y_front - 0.015, y_front - 0.006]
+            stick_y = y_front - 0.006 - stick_d * 0.5
             for sx in (-1.0, 1.0):
-                parts.append(make_wood_box(f"DoorStickV_{rtag}_{ctag}_{sx:.0f}", cx + sx * (bay_w * 0.5 - m_t * 0.5), y_front - 0.008, zc, m_t, 0.016, bh, mat_walnut, grain_axis='Z', uv_scale=0.95, bevel=0.0025))
+                parts.append(make_wood_box(f"DoorStickV_{rtag}_{ctag}_{sx:.0f}", cx + sx * (bay_w * 0.5 - m_t * 0.5 - 0.0015), stick_y, zc, m_t, stick_d, bh - 0.003, mat_walnut, grain_axis='Z', uv_scale=0.95, bevel=0.0018))
+            inner_h_w = bay_w - 2.0 * m_t - 0.004
             for sz in (-1.0, 1.0):
-                parts.append(make_wood_box(f"DoorStickH_{rtag}_{ctag}_{sz:.0f}", cx, y_front - 0.008, zc + sz * (bh * 0.5 - m_t * 0.5), bay_w, 0.016, m_t, mat_walnut, grain_axis='X', uv_scale=0.95, bevel=0.0025))
-            # Stepped raised beveled center field (crisp architectural bevel, flat face!)
-            parts.append(make_wood_box(f"DoorPanField_{rtag}_{ctag}", cx, y_front - 0.007, zc, bay_w - 0.056, 0.018, bh - 0.056, mat_walnut, grain_axis='Z', uv_scale=0.88, uv_offset=(cx * 0.7 + 0.2, zc * 0.4), bevel=0.004))
+                parts.append(make_wood_box(f"DoorStickH_{rtag}_{ctag}_{sz:.0f}", cx, stick_y, zc + sz * (bh * 0.5 - m_t * 0.5 - 0.0015), inner_h_w, stick_d, m_t, mat_walnut, grain_axis='X', uv_scale=0.95, bevel=0.0018))
+            # Layer 3: Raised beveled center panel field (front face at y_front - 0.002 -> 4 mm proud of sticking, 2 mm recessed behind stiles!)
+            field_d = 0.013  # spans y in [y_front - 0.015, y_front - 0.002]
+            parts.append(make_wood_box(f"DoorPanField_{rtag}_{ctag}", cx, y_front - 0.002 - field_d * 0.5, zc, bay_w - 0.056, field_d, bh - 0.056, mat_walnut, grain_axis='Z', uv_scale=0.88, uv_offset=(cx * 0.7 + 0.2, zc * 0.4), bevel=0.004))
 
     # Antique Brass Door Hardware (right lock stile at X = +0.366, Z = 0.960; hinges on left jamb X = -0.438)
     hx, hz = 0.366, 0.960
@@ -1024,15 +1033,15 @@ def build_back_wall_door(y_back, mat_walnut, mat_recess, mat_brass, mat_silver):
         hinge.location = (-0.436, y_front + 0.004, h_z - 0.046)
         parts.append(hinge)
 
-    # 4. Traditional tilted silver & brass Mezuzah case on the upper-right doorpost (X = +0.495, Z = 1.48 m)!
+    # 4. Traditional tilted silver & brass Mezuzah case on the upper-right doorpost (ZERO cap/body coplanar overlap!)
     mez_parts = []
-    mez_body = make_box("MezuzahBody", 0.0, 0.0, 0.0, 0.018, 0.014, 0.112, mat_silver, bevel=0.004)
-    mez_cap_t = make_box("MezuzahCapT", 0.0, 0.001, 0.052, 0.020, 0.016, 0.012, mat_brass, bevel=0.002)
-    mez_cap_b = make_box("MezuzahCapB", 0.0, 0.001, -0.052, 0.020, 0.016, 0.012, mat_brass, bevel=0.002)
+    mez_body = make_box("MezuzahBody", 0.0, 0.0, 0.0, 0.016, 0.014, 0.092, mat_silver, bevel=0.003)
+    mez_cap_t = make_box("MezuzahCapT", 0.0, 0.0, 0.052, 0.022, 0.018, 0.012, mat_brass, bevel=0.002)
+    mez_cap_b = make_box("MezuzahCapB", 0.0, 0.0, -0.052, 0.022, 0.018, 0.012, mat_brass, bevel=0.002)
     mez_parts.extend([mez_body, mez_cap_t, mez_cap_b])
     mez = join_objects(mez_parts, "DoorMezuzah")
     # Mount cleanly flush on the fluted door casing face, tilted traditionally inward (~22 deg)
-    mez.location = (0.506, y_back + 0.040, 1.48)
+    mez.location = (0.506, y_back + 0.043, 1.48)
     mez.rotation_euler = (0.0, math.radians(-22.0), 0.0)
     parts.append(mez)
 
@@ -1203,8 +1212,8 @@ def build_room():
     static_arch.append(make_box("WainscotWin", 0.0, Y_WIN - 0.011, 0.402, W_HALF * 2, 0.020, 0.804, mat_trim_white, uv_scale=0.5))
     static_arch.append(make_box("WainscotLeft", -W_HALF + 0.011, (Y_WIN + Y_BACK) * 0.5, 0.45, 0.020, Y_WIN - Y_BACK, 0.90, mat_trim_white, uv_scale=0.5))
     static_arch.append(make_box("WainscotRight", W_HALF - 0.011, (Y_WIN + Y_BACK) * 0.5, 0.45, 0.020, Y_WIN - Y_BACK, 0.90, mat_trim_white, uv_scale=0.5))
-    # Back-wall wainscot panels flanking the interior door cleanly (stopping at door casing outer edge X = +/-0.562!)
-    back_wain_w = W_HALF - 0.562
+    # Back-wall wainscot panels flanking the interior door cleanly (stopping at door casing +/-0.562 & inner side wainscot +-(W_HALF-0.022)!)
+    back_wain_w = (W_HALF - 0.022) - 0.562
     static_arch.append(make_box("WainscotBackL", -(0.562 + back_wain_w * 0.5), Y_BACK + 0.011, 0.45, back_wain_w, 0.020, 0.90, mat_trim_white, uv_scale=0.5))
     static_arch.append(make_box("WainscotBackR", (0.562 + back_wain_w * 0.5), Y_BACK + 0.011, 0.45, back_wain_w, 0.020, 0.90, mat_trim_white, uv_scale=0.5))
 
@@ -1416,10 +1425,10 @@ def build_room():
     static_arch.append(make_box("WinJambR", wx - jamb_t * 0.5 - 0.002, Y_WIN + 0.100, (wz0 + wz1) * 0.5, jamb_t, 0.192, wz1 - wz0 - 0.006, mat_trim_white))
     static_arch.append(make_box("WinJambTop", 0.0, Y_WIN + 0.100, wz1 - jamb_t * 0.5 - 0.002, (wx - jamb_t - 0.004) * 2.0, 0.192, jamb_t, mat_trim_white))
 
-    # Muntins with DELIBERATE 4 mm depth offset between vertical & horizontal bars (eliminates crossing z-fighting 100%!)
+    # Muntins with DELIBERATE 6 mm depth offset between vertical & horizontal bars (ZERO crossing z-fighting!)
     for mx in (-0.34, 0.34):
         static_arch.append(make_box(f"MuntinV_{mx:.2f}", mx, Y_WIN + 0.128, (wz0 + wz1) * 0.5, 0.026, 0.032, wz1 - wz0 - jamb_t - 0.008, mat_trim_white, bevel=0.004))
-    static_arch.append(make_box("MuntinH_Mid", 0.0, Y_WIN + 0.128, 1.72, (wx - jamb_t - 0.004) * 2.0, 0.024, 0.028, mat_trim_white, bevel=0.004))
+    static_arch.append(make_box("MuntinH_Mid", 0.0, Y_WIN + 0.130, 1.72, (wx - jamb_t - 0.004) * 2.0, 0.020, 0.028, mat_trim_white, bevel=0.004))
 
     # 6. Heirloom 9-Drawer Figured Walnut Sideboard / Credenza along Right Wall
     #    + Heirloom 6-Panel Figured Walnut Interior Door with Brass Hardware in Back Wall

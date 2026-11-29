@@ -60,3 +60,16 @@ Open `http://localhost:8080` in your browser. To refresh the README screenshots 
 ```bash
 python3 scripts/capture_screenshots.py
 ```
+
+## Standing Scene Quality Gates (Pre-Commit & CI)
+
+Two permanent quality rules apply to all future changes to the 3D scene:
+
+1. **Zero Coplanar Z-Fighting Rule**: No two same-facing surfaces may ever share a plane (`< 1.2 mm` separation) with overlapping area. Every panel inset, rail/stile joint, molding/trim piece, baseboard, wainscot, hardware escutcheon, and decal must either butt cleanly with zero overlap or carry an explicit physical depth offset (`>= 1.5 mm`) by construction. Enforced automatically in CI (`.github/workflows/pages.yml`) and before every commit via:
+   ```bash
+   python3 scripts/verify_zfighting.py
+   ```
+2. **Camera Always Inside the Room Rule**: The orbit camera must never cross through walls, the ceiling, the floor, curtains, or furniture at any 360° orbit angle, zoom distance, or pan offset, automatically zooming in smoothly along the viewing ray when approaching room boundaries. Verified before every commit via:
+   ```bash
+   python3 scripts/verify_camera_regression.py
+   ```
