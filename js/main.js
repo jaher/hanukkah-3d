@@ -11,24 +11,96 @@
 
 import * as THREE from 'three';
 import { OrbitControls } from 'three/addons/controls/OrbitControls.js';
-import { GatedAssetLoader } from './asset-loader.js?v=20261128-2';
-import { computeHanukkahNight, getHanukkahSchedule, isShabbatForSelection, resolveHanukkahSeasonYear } from './hanukkah-calendar.js?v=20261128-2';
-import { CandleFlameRig } from './flames.js?v=20261128-2';
-import { createWinterNightExterior } from './winter-window.js?v=20261128-2';
-import { HanukkahMusicPlayer } from './hanukkah-music.js?v=20261128-2';
-import { RoomSoundEffects } from './sfx.js?v=20261128-2';
-import { GeltCoinPhysics } from './coin-physics.js?v=20261128-2';
-import { ChallahClothCover } from './phys-cloth.js?v=20261128-2';
-import { VelvetCurtainPanel } from './curtain-cloth.js?v=20261128-2';
-import { MatchStrikeEffect } from './match-strike.js?v=20261128-2';
+import { GatedAssetLoader } from './asset-loader.js?v=20261129-1';
+import { computeHanukkahNight, getHanukkahSchedule, isShabbatForSelection, resolveHanukkahSeasonYear } from './hanukkah-calendar.js?v=20261129-1';
+import { CandleFlameRig } from './flames.js?v=20261129-1';
+import { createWinterNightExterior } from './winter-window.js?v=20261129-1';
+import { HanukkahMusicPlayer } from './hanukkah-music.js?v=20261129-1';
+import { RoomSoundEffects } from './sfx.js?v=20261129-1';
+import { GeltCoinPhysics } from './coin-physics.js?v=20261129-1';
+import { ChallahClothCover } from './phys-cloth.js?v=20261129-1';
+import { VelvetCurtainPanel } from './curtain-cloth.js?v=20261129-1';
+import { MatchStrikeEffect } from './match-strike.js?v=20261129-1';
 
-const ASSET_VERSION = '20261128-2';
+const ASSET_VERSION = '20261129-1';
 const vUrl = (path) => `${path}?v=${ASSET_VERSION}`;
 
 // Exact world heights matching Blender exports (1 unit = 1 meter)
 const TABLE_Z = -0.35;
 const TABLE_Y = 0.760;
-const RUNNER_Y = 0.7632;
+const RUNNER_Y = 0.7630;
+const DREIDEL_FLAT_TILT = Math.PI / 2; // flush 90° flat-face contact on table
+
+/** Extract outer extreme local vertices of a dreidel mesh for exact zero-gap ground contact! */
+function extractDreidelSupportPoints(rootObj) {
+  rootObj.updateMatrixWorld(true);
+  const invRoot = new THREE.Matrix4().copy(rootObj.matrixWorld).invert();
+  const v = new THREE.Vector3();
+  const dedup = new Map();
+  rootObj.traverse((obj) => {
+    if (!obj.isMesh || !obj.geometry || !obj.geometry.attributes.position) return;
+    const pos = obj.geometry.attributes.position;
+    const toRoot = new THREE.Matrix4().multiplyMatrices(invRoot, obj.matrixWorld);
+    for (let i = 0; i < pos.count; i++) {
+      v.fromBufferAttribute(pos, i).applyMatrix4(toRoot);
+      // Quantize to 0.5 mm grid to deduplicate dense lathe rings while preserving exact extremes
+      const key = `${Math.round(v.x * 2000)},${Math.round(v.y * 2000)},${Math.round(v.z * 2000)}`;
+      if (!dedup.has(key)) dedup.set(key, [v.x, v.y, v.z]);
+    }
+  });
+  const pts = Array.from(dedup.values());
+  const out = new Float32Array(pts.length * 3);
+  for (let i = 0; i < pts.length; i++) {
+    out[i * 3] = pts[i][0];
+    out[i * 3 + 1] = pts[i][1];
+    out[i * 3 + 2] = pts[i][2];
+  }
+  return out;
+}
+
+/** Exact minimum world-Y offset of a dreidel rotated by spinY (around local Y) then tiltX (around local X). */
+function computeDreidelMinY(supportPts, tiltX, spinY) {
+  const cs = Math.cos(spinY);
+  const ss = Math.sin(spinY);
+  const ct = Math.cos(tiltX);
+  const st = Math.sin(tiltX);
+  let minY = Infinity;
+  for (let i = 0; i < supportPts.length; i += 3) {
+    const x = supportPts[i];
+    const y = supportPts[i + 1];
+    const z = supportPts[i + 2];
+    const rz = -x * ss + z * cs;
+    const wy = y * ct - rz * st;
+    if (wy < minY) minY = wy;
+  }
+  return minY === Infinity ? 0 : minY;
+}
+
+/** Soft warm-espresso radial contact AO shadow texture to ground tabletop props against the walnut wood. */
+function createContactShadowTexture() {
+  const size = 128;
+  const canvas = document.createElement('canvas');
+  canvas.width = size;
+  canvas.height = size;
+  const ctx = canvas.getContext('2d');
+  const c = size / 2;
+  const grad = ctx.createRadialGradient(c, c, 0, c, c, c);
+  grad.addColorStop(0.0, 'rgba(18, 9, 3, 0.78)');
+  grad.addColorStop(0.38, 'rgba(20, 10, 4, 0.52)');
+  grad.addColorStop(0.72, 'rgba(22, 11, 4, 0.18)');
+  grad.addColorStop(1.0, 'rgba(22, 11, 4, 0.0)');
+  ctx.fillStyle = grad;
+  ctx.fillRect(0, 0, size, size);
+  const tex = new THREE.CanvasTexture(canvas);
+  tex.colorSpace = THREE.SRGBColorSpace;
+  return tex;
+}
+
+/** Exact tabletop height at world (x, z): embroidered runner surface vs bare walnut wood. */
+function getTableSurfaceY(x, z) {
+  const onRunner = Math.abs(x) <= 0.83 && z >= TABLE_Z - 0.185 && z <= TABLE_Z + 0.185;
+  return onRunner ? RUNNER_Y : TABLE_Y;
+}
 
 const ASSET_MANIFEST = [
   { key: 'room', type: 'glb', url: vUrl('assets/models/room.glb'), label: 'Hanukkah Room Architecture' },
@@ -703,6 +775,11 @@ class HanukkahApp {
       return root;
     };
 
+    // Shared grounded contact AO shadow decal geometry + texture for tabletop dreidels
+    const contactShadowGeo = new THREE.PlaneGeometry(1, 1);
+    contactShadowGeo.rotateX(-Math.PI / 2); // lies flat in XZ with +Z longitudinal axis!
+    const contactShadowTex = createContactShadowTexture();
+
     // Large Decorative Heirloom Silver & Cobalt Dreidel on Stand (back-left on runner — clickable display spin!)
     const dreidelLarge = enableShadows(assets.models.dreidel_large.scene, 1.45);
     dreidelLarge.position.set(-0.45, RUNNER_Y, -0.44);
@@ -710,37 +787,97 @@ class HanukkahApp {
     this.dreidelLarge = dreidelLarge;
     this.registerInteractive(dreidelLarge, 'dreidel_large');
     this.scene.add(dreidelLarge);
+    const largeShadow = new THREE.Mesh(
+      contactShadowGeo,
+      new THREE.MeshBasicMaterial({
+        map: contactShadowTex,
+        transparent: true,
+        opacity: 0.46,
+        depthWrite: false,
+        polygonOffset: true,
+        polygonOffsetFactor: -1,
+      })
+    );
+    largeShadow.position.set(-0.45, RUNNER_Y + 0.00035, -0.44);
+    largeShadow.scale.set(0.115, 1, 0.115);
+    largeShadow.renderOrder = 2;
+    this.scene.add(largeShadow);
 
     // Interactive playable dreidels scattered naturally across the table:
     const blueProto = assets.models.dreidel_blue.scene;
     const woodProto = assets.models.dreidel_wood.scene;
-    const FLAT_TILT = Math.PI / 2 - 0.13;
+    const blueSupportPts = extractDreidelSupportPoints(blueProto);
+    const woodSupportPts = extractDreidelSupportPoints(woodProto);
 
-    const createInteractiveDreidel = (meshObj, x, surfaceY, z, restYaw, restLetterSpin) => {
+    this.updateDreidelPose = (rig, tilt, spinAngle, precAngle, wobbleRadius = 0.0) => {
+      const wx = rig.baseX + Math.sin(precAngle) * wobbleRadius;
+      const wz = rig.baseZ + Math.cos(precAngle) * wobbleRadius;
+      const surfY = getTableSurfaceY(wx, wz);
+      const minY = computeDreidelMinY(rig.supportPts, tilt, spinAngle);
+
+      rig.spinNode.rotation.y = spinAngle;
+      rig.pivot.rotation.set(tilt, precAngle, 0);
+      // Mathematically exact 0.000 mm contact at every tilt (0° spinning -> 90° flat resting)!
+      rig.pivot.position.set(wx, surfY - minY, wz);
+
+      if (rig.contactShadow) {
+        const lay = Math.sin(Math.min(Math.PI / 2, Math.max(0, tilt)));
+        // Project dreidel body center (local y = 0.031 m) cleanly onto tabletop under tilt
+        const sx = wx + 0.031 * lay * Math.sin(precAngle);
+        const sz = wz + 0.031 * lay * Math.cos(precAngle);
+        rig.contactShadow.position.set(sx, surfY + 0.00035, sz);
+        rig.contactShadow.rotation.y = precAngle;
+        rig.contactShadow.scale.set(0.022 + 0.022 * lay, 1, 0.022 + 0.044 * lay);
+        rig.contactShadow.material.opacity = 0.50 + 0.16 * lay;
+      }
+    };
+
+    const createInteractiveDreidel = (meshObj, supportPts, x, surfaceY, z, restYaw, restLetterSpin) => {
       const pivot = new THREE.Group();
-      pivot.position.set(x, surfaceY + 0.0155, z);
       pivot.rotation.order = 'YXZ';
-      pivot.rotation.set(FLAT_TILT, restYaw, 0);
 
       const spinNode = new THREE.Group();
-      spinNode.rotation.y = restLetterSpin;
       spinNode.add(meshObj);
       pivot.add(spinNode);
       this.scene.add(pivot);
 
-      const rig = { pivot, spinNode, baseX: x, baseY: surfaceY, baseZ: z, fallen: true };
+      const contactShadow = new THREE.Mesh(
+        contactShadowGeo,
+        new THREE.MeshBasicMaterial({
+          map: contactShadowTex,
+          transparent: true,
+          opacity: 0.64,
+          depthWrite: false,
+          polygonOffset: true,
+          polygonOffsetFactor: -1,
+        })
+      );
+      contactShadow.renderOrder = 2;
+      this.scene.add(contactShadow);
+
+      const rig = {
+        pivot,
+        spinNode,
+        supportPts,
+        contactShadow,
+        baseX: x,
+        baseY: surfaceY,
+        baseZ: z,
+        fallen: true,
+      };
+      this.updateDreidelPose(rig, DREIDEL_FLAT_TILT, restLetterSpin, restYaw, 0.0);
       this.interactiveDreidels.push(rig);
       this.registerInteractive(pivot, 'dreidel', { rig });
       return rig;
     };
 
-    // 6 playable dreidels scattered naturally across the entire walnut table (all tilted at rest, all clickable to spin!)
-    this.primaryDreidel = createInteractiveDreidel(enableShadows(blueProto, 1.15), -0.22, TABLE_Y, 0.03, 0.35, Math.PI / 2);
-    createInteractiveDreidel(enableShadows(woodProto, 1.10), 0.22, TABLE_Y, 0.04, -0.82, Math.PI);
-    createInteractiveDreidel(enableShadows(blueProto.clone(), 1.15), 0.61, TABLE_Y, 0.02, 1.28, -Math.PI / 2);
-    createInteractiveDreidel(enableShadows(woodProto.clone(), 1.10), -0.51, TABLE_Y, 0.02, 0.72, 0);
-    createInteractiveDreidel(enableShadows(woodProto.clone(), 1.10), -0.58, TABLE_Y, -0.62, 2.25, Math.PI / 2);
-    createInteractiveDreidel(enableShadows(blueProto.clone(), 1.15), 0.22, RUNNER_Y, -0.26, -0.48, Math.PI);
+    // 6 playable dreidels scattered naturally across the entire walnut table (all flush flat at rest, all clickable to spin!)
+    this.primaryDreidel = createInteractiveDreidel(enableShadows(blueProto, 1.15), blueSupportPts, -0.22, TABLE_Y, 0.03, 0.35, Math.PI / 2);
+    createInteractiveDreidel(enableShadows(woodProto, 1.10), woodSupportPts, 0.22, TABLE_Y, 0.04, -0.82, Math.PI);
+    createInteractiveDreidel(enableShadows(blueProto.clone(), 1.15), blueSupportPts, 0.61, TABLE_Y, 0.02, 1.28, -Math.PI / 2);
+    createInteractiveDreidel(enableShadows(woodProto.clone(), 1.10), woodSupportPts, -0.51, TABLE_Y, 0.02, 0.72, 0);
+    createInteractiveDreidel(enableShadows(woodProto.clone(), 1.10), woodSupportPts, -0.58, TABLE_Y, -0.62, 2.25, Math.PI / 2);
+    createInteractiveDreidel(enableShadows(blueProto.clone(), 1.15), blueSupportPts, 0.22, RUNNER_Y, -0.26, -0.48, Math.PI);
 
     // Embossed Gold & Silver Chocolate Gelt (every single coin individually clickable with accurate 3D rigid-body collision physics!) + Velvet Pouch
     const gelt = enableShadows(assets.models.gelt.scene, 1.45);
@@ -1043,9 +1180,9 @@ class HanukkahApp {
     shamashLight.position.set(0.0, RUNNER_Y + 0.455, -0.38);
     shamashLight.castShadow = true;
     shamashLight.shadow.mapSize.set(1024, 1024);
-    shamashLight.shadow.bias = -0.0005;
-    shamashLight.shadow.normalBias = 0.024;
-    shamashLight.shadow.radius = 4.0;
+    shamashLight.shadow.bias = -0.0004;
+    shamashLight.shadow.normalBias = 0.011;
+    shamashLight.shadow.radius = 3.5;
     this.scene.add(shamashLight);
 
     // Dynamic Menorah 8-Candle Collective Warm Light (scales smoothly from Night 0 -> Night 8!)
@@ -1053,9 +1190,9 @@ class HanukkahApp {
     menorahLight.position.set(0.0, RUNNER_Y + 0.385, -0.34);
     menorahLight.castShadow = true;
     menorahLight.shadow.mapSize.set(1024, 1024);
-    menorahLight.shadow.bias = -0.0006;
-    menorahLight.shadow.normalBias = 0.024;
-    menorahLight.shadow.radius = 5.0;
+    menorahLight.shadow.bias = -0.0005;
+    menorahLight.shadow.normalBias = 0.011;
+    menorahLight.shadow.radius = 4.0;
     this.scene.add(menorahLight);
 
     // Crisp specular key light right in front of the carved Hanukkiah so the 925 silver engravings gleam!
@@ -1330,6 +1467,58 @@ class HanukkahApp {
     if (activeCount <= 1) {
       const toast = document.getElementById('dreidel-toast');
       if (toast) toast.classList.add('hidden');
+    }
+  }
+
+  /** Advance gyroscopic spin physics for all active playable dreidels (planted strictly in place, zero gap!). */
+  stepDreidels(dt) {
+    const flatTilt = DREIDEL_FLAT_TILT;
+    for (const rig of this.interactiveDreidels) {
+      const st = rig.spin;
+      if (!st || !st.active) continue;
+      st.time += dt;
+      const p = Math.min(1.0, st.time / st.duration);
+
+      // Axial spin decelerates smoothly to stop right as it topples (p ~ 0.90)
+      const spinP = Math.min(1.0, p / 0.90);
+      const spinEase = 1.0 - Math.pow(1.0 - spinP, 2.7);
+      const spinAngle = st.startSpin + (st.targetSpin - st.startSpin) * spinEase;
+
+      let tilt = 0.0;
+      let precAngle = st.startPrecession;
+
+      if (p < 0.08 && st.wasFallen) {
+        // Phase 1: Lift smoothly back upright onto its spinning tip (contact locked at 0.000 mm!)
+        const u = p / 0.08;
+        const ease = 1.0 - Math.pow(1.0 - u, 2.0);
+        tilt = st.startTilt * (1.0 - ease);
+      } else if (p < 0.62) {
+        // Phase 2: Fast, stable upright spin strictly in place on its tip (no drifting!)
+        const u = (p - 0.08) / 0.54;
+        tilt = 0.025 + 0.06 * u * u;
+        precAngle = st.startPrecession + u * Math.PI * 5.0;
+      } else if (p < 0.84) {
+        // Phase 3: Losing angular momentum — widening gyroscopic precession wobble around planted tip
+        const u = (p - 0.62) / 0.22;
+        tilt = 0.085 + 0.38 * (u * u);
+        precAngle = st.startPrecession + Math.PI * 5.0 + u * (st.endPrecession - (st.startPrecession + Math.PI * 5.0));
+      } else {
+        // Phase 4: Topple sideways flush onto the table with a subtle grounded wood-settle rock!
+        const u = (p - 0.84) / 0.16;
+        const fallEase = 1.0 - Math.pow(1.0 - Math.min(1.0, u * 1.18), 2.4);
+        const bounce = u > 0.72 ? -0.042 * Math.sin(((u - 0.72) / 0.28) * Math.PI) : 0.0;
+        tilt = 0.465 + (flatTilt - 0.465) * fallEase + bounce;
+        precAngle = st.endPrecession;
+      }
+
+      if (p >= 1.0) {
+        st.active = false;
+        rig.fallen = true;
+        this.updateDreidelPose(rig, flatTilt, st.targetSpin, st.endPrecession, 0.0);
+        this.showDreidelToast(st.outcome);
+      } else {
+        this.updateDreidelPose(rig, tilt, spinAngle, precAngle, 0.0);
+      }
     }
   }
 
@@ -2105,73 +2294,8 @@ class HanukkahApp {
     }
 
     // 3. Independent Gyroscopic Dreidel Physics for EVERY dreidel simultaneously:
-    //    Stand Upright -> Fast Spin -> Precession Wobble -> Sideways Topple!
-    const flatTilt = Math.PI / 2 - 0.13; // flush side-lying contact angle on table
-    for (const rig of this.interactiveDreidels) {
-      const st = rig.spin;
-      if (!st || !st.active) continue;
-      const { pivot, spinNode, baseX, baseY, baseZ } = rig;
-      st.time += dt;
-      const p = Math.min(1.0, st.time / st.duration);
-
-      // Axial spin decelerates smoothly to stop right as it topples (p ~ 0.90)
-      const spinP = Math.min(1.0, p / 0.90);
-      const spinEase = 1.0 - Math.pow(1.0 - spinP, 2.7);
-      spinNode.rotation.y = st.startSpin + (st.targetSpin - st.startSpin) * spinEase;
-
-      let tilt = 0.0;
-      let yLift = 0.0;
-      let wobbleRadius = 0.0;
-      let precAngle = st.startPrecession;
-
-      if (p < 0.08 && st.wasFallen) {
-        // Phase 1: Lift smoothly back upright onto its spinning tip
-        const u = p / 0.08;
-        const ease = 1.0 - Math.pow(1.0 - u, 2.0);
-        tilt = st.startTilt * (1.0 - ease);
-        yLift = 0.0155 * (1.0 - ease);
-      } else if (p < 0.62) {
-        // Phase 2: Fast, stable upright spin on its tip
-        const u = (p - 0.08) / 0.54;
-        tilt = 0.025 + 0.06 * u * u;
-        precAngle = st.startPrecession + u * Math.PI * 5.0;
-        wobbleRadius = 0.002 * u;
-      } else if (p < 0.84) {
-        // Phase 3: Losing angular momentum — widening gyroscopic precession wobble
-        const u = (p - 0.62) / 0.22;
-        tilt = 0.085 + 0.38 * (u * u);
-        precAngle = st.startPrecession + Math.PI * 5.0 + u * (st.endPrecession - (st.startPrecession + Math.PI * 5.0));
-        wobbleRadius = 0.002 + 0.011 * u;
-        yLift = 0.004 * u;
-      } else {
-        // Phase 4: Topple sideways onto the table with a subtle natural wood-settle bounce!
-        const u = (p - 0.84) / 0.16;
-        const fallEase = 1.0 - Math.pow(1.0 - Math.min(1.0, u * 1.18), 2.4);
-        const bounce = u > 0.72 ? -0.045 * Math.sin(((u - 0.72) / 0.28) * Math.PI) : 0.0;
-        tilt = 0.465 + (flatTilt - 0.465) * fallEase + bounce;
-        precAngle = st.endPrecession;
-        wobbleRadius = 0.013 * (1.0 - fallEase * 0.35);
-        yLift = 0.004 + (0.0155 - 0.004) * fallEase;
-      }
-
-      pivot.rotation.y = precAngle;
-      pivot.rotation.x = tilt;
-      pivot.rotation.z = 0.0;
-      pivot.position.set(
-        baseX + Math.sin(precAngle) * wobbleRadius,
-        baseY + yLift,
-        baseZ + Math.cos(precAngle) * wobbleRadius
-      );
-
-      if (p >= 1.0) {
-        st.active = false;
-        rig.fallen = true;
-        pivot.rotation.x = flatTilt;
-        pivot.rotation.z = 0.0;
-        pivot.position.y = baseY + 0.0155;
-        this.showDreidelToast(st.outcome);
-      }
-    }
+    //    Stand Upright -> Fast Spin In Place -> Precession Wobble -> Flush Sideways Topple!
+    this.stepDreidels(dt);
 
     // 3b. Oozing strawberry jam drips, spinning clinking gelt coins, challah cover & all-room micro-animations!
     for (const item of this.sufganiyotItems) {

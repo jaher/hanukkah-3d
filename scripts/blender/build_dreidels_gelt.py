@@ -264,12 +264,13 @@ def build_playable_dreidel(variant_name, tex_filename, accent_color, out_glb):
     )
 
     parts = []
-    # Smooth tapered spinning point (Z = 0.000 .. 0.018)
+    # Smooth tapered spinning point (Z = 0.000 .. 0.018) tucked cleanly within square body width (hw = 0.0135)
+    # so the flat square faces lie 100% flush on the tabletop when resting!
     tip_prof = [
         (0.0008, 0.000),
-        (0.0038, 0.004),
-        (0.0110, 0.012),
-        (0.0175, 0.018),
+        (0.0036, 0.004),
+        (0.0094, 0.012),
+        (0.0132, 0.018),
     ]
     parts.append(create_lathe_mesh("PlayTip", tip_prof, segments=32, cap_bottom=True, cap_top=True, mat=mat_accent))
 
@@ -283,10 +284,10 @@ def build_playable_dreidel(variant_name, tex_filename, accent_color, out_glb):
             pts = [Vector((sx * hw, sy * hw, 0.018)), Vector((sx * hw, sy * hw, 0.044))]
             parts.append(create_tube_along_points(f"Edge_{sx}_{sy}", pts, radii=0.0014, radial_segs=8, mat=mat_accent))
 
-    # Shoulder & turned finger stem (Z = 0.044 .. 0.066)
+    # Shoulder & turned finger stem (Z = 0.044 .. 0.067) tucked cleanly within square body width
     stem_prof = [
-        (0.0170, 0.044),
-        (0.0135, 0.047),
+        (0.0130, 0.044),
+        (0.0108, 0.047),
         (0.0042, 0.050),
         (0.0038, 0.062),
         (0.0048, 0.065),
@@ -499,6 +500,11 @@ def build_gelt_and_pouch():
 
 
 def main():
+    if "--only-playable-dreidels" in sys.argv:
+        build_playable_dreidel("blue", "dreidel_blue_albedo.jpg", (0.08, 0.18, 0.48, 1.0), "dreidel_blue.glb")
+        build_playable_dreidel("wood", "dreidel_wood_albedo.jpg", (0.72, 0.54, 0.34, 1.0), "dreidel_wood.glb")
+        print("[dreidels_gelt] playable dreidels rebuilt.")
+        return
     build_large_heirloom_dreidel()
     build_playable_dreidel("blue", "dreidel_blue_albedo.jpg", (0.08, 0.18, 0.48, 1.0), "dreidel_blue.glb")
     build_playable_dreidel("wood", "dreidel_wood_albedo.jpg", (0.72, 0.54, 0.34, 1.0), "dreidel_wood.glb")
