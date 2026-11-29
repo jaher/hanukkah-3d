@@ -93,16 +93,17 @@ export class VelvetCurtainPanel {
       this.group.add(ring);
     }
 
-    // 3. Outer wall tieback rosette/hook (sits right beside the outer edge of the curtain on the wall)
-    this.hookPos = new THREE.Vector3(this.side * 1.505, this.yTie + 0.032, -2.168);
+    // 3. Outer wall tieback rosette/hook (sits cleanly outside the outer curtain edge on the wall)
+    this.hookPos = new THREE.Vector3(this.side * 1.530, this.yTie + 0.032, -2.178);
     const hookMesh = new THREE.Mesh(new THREE.SphereGeometry(0.017, 14, 10), ringMat);
     hookMesh.scale.set(1.0, 1.0, 0.65);
     hookMesh.position.copy(this.hookPos);
     hookMesh.castShadow = true;
     this.group.add(hookMesh);
 
-    // 4. Live animated braided gold tieback rope (follows gathered fold tightly & never crosses curtain face!)
-    this.tieSegs = 28;
+    // 4. Live animated braided gold tieback rope (physically wraps & unwraps around the open inner edge —
+    //    NEVER passes through the curtain fabric at any point during tying or untying!)
+    this.tieSegs = 40;
     this.tieRadSegs = 8;
     this.tieRadius = 0.0082;
     this.tieGeo = this._buildTiebackTubeGeometry();
@@ -271,7 +272,8 @@ export class VelvetCurtainPanel {
    */
   _computeTargetPose(elapsed) {
     const draw = smoothstep(0.0, 1.0, this.drawBlend);
-    const tie = smoothstep(0.0, 1.0, this.tieBlend);
+    // Waist cinch engages/releases strictly as the front strand of the rope wraps/unwraps (tieBlend in [0.56..1.0])!
+    const tie = smoothstep(0.56, 1.0, this.tieBlend);
     const s = this.side;
 
     const xOuter = this.xOuter;
@@ -365,125 +367,194 @@ export class VelvetCurtainPanel {
   }
 
   /**
-   * Build the braided gold tieback rope + side knot & tassels so that:
-   * - When tied back: the rope hugs the exact gathered fold contour tightly around the
-   *   narrow cinched waist (never sticking out past the edges, never intersecting velvet pleats,
-   *   never cutting across a flat curtain face), sloping neatly toward the outer side tie point
-   *   where the sculpted knot & twin tassels sit clearly in front!
-   * - When untied / closed: the rope & knot hang neatly down from the outer wall hook beside
-   *   the outer curtain edge — NEVER crossing over the curtain fabric!
+   * Build the braided gold tieback rope + moving side knot & tassels using true physical
+   * unwrap/wrap kinematics around the curtain's open inner edge:
+   *  - Zone 1 (u in [0.00, 0.40]): strictly BEHIND the velvet pleats (hook -> behind inner edge)
+   *  - Zone 2 (u in [0.40, 0.56]): curves cleanly AROUND the open inner edge in empty air (never touches fabric!)
+   *  - Zone 3 (u in [0.56, 1.00]): wraps snugly IN FRONT of the gathered folds (inner edge -> outer side knot)
+   *  - Unused slack (1 - tieBlend) hangs neatly downward beside the outer wall hook (strictly outside outer edge).
+   *
+   * Because the rope feeds & retracts strictly along this path (never linearly interpolating across the curtain),
+   * it is topologically and geometrically IMPOSSIBLE for the rope or knot to pass through the curtain fabric!
    */
   _syncTiebackCord(elapsed) {
-    const tie = smoothstep(0.0, 1.0, this.tieBlend);
+    const wrapFrac = Math.max(0.0, Math.min(1.0, this.tieBlend));
     const s = this.side;
     const jTie = Math.round(this.tieVt * this.ny);
 
-    // Measure exact live gathered waist contour (row jTie) so the rope hugs the real fabric!
-    let outerX = this.pos[(jTie * this.cols + 0) * 3];
-    let outerZ = this.pos[(jTie * this.cols + 0) * 3 + 2];
-    let innerX = this.pos[(jTie * this.cols + this.nx) * 3];
-    let innerZ = this.pos[(jTie * this.cols + this.nx) * 3 + 2];
+    // Measure live curtain envelope:
+    //  - innerOut / outerOut strictly at the rope's waist rows [jTie - 1, jTie + 1] so the tied rope hugs the
+    //    narrow cinched hourglass fold snugly with ZERO floating air gap past the inner waist!
+    //  - minBackZ over a slightly wider downward band [jTie - 3, jTie + 1] so hanging tassels behind never clip!
+    const jMinWaist = Math.max(0, jTie - 1);
+    const jMaxWaist = Math.min(this.ny, jTie + 1);
+    const jMinBack = Math.max(0, jTie - 3);
+    const jMaxBack = Math.min(this.ny, jTie + 1);
+
+    const colOut = new Float32Array(this.cols);
+    const colFrontZ = new Float32Array(this.cols);
+    let outerOut = -Infinity;
+    let innerOutBand = Infinity;
     let maxFrontZ = -Infinity;
     let minBackZ = Infinity;
+    const innerOutExact = this.pos[(jTie * this.cols + this.nx) * 3] * s;
+
     for (let i = 0; i < this.cols; i++) {
-      const k3 = (jTie * this.cols + i) * 3;
-      const z = this.pos[k3 + 2];
-      if (z > maxFrontZ) maxFrontZ = z;
-      if (z < minBackZ) minBackZ = z;
+      let fz = -Infinity;
+      const ox = this.pos[(jTie * this.cols + i) * 3] * s;
+      colOut[i] = ox;
+      for (let j = jMinWaist; j <= jMaxWaist; j++) {
+        const k3 = (j * this.cols + i) * 3;
+        const z = this.pos[k3 + 2];
+        const o = this.pos[k3] * s;
+        if (z > fz) fz = z;
+        if (z > maxFrontZ) maxFrontZ = z;
+        if (o > outerOut) outerOut = o;
+        if (o < innerOutBand) innerOutBand = o;
+      }
+      colFrontZ[i] = fz;
+      for (let j = jMinBack; j <= jMaxBack; j++) {
+        const k3 = (j * this.cols + i) * 3;
+        const z = this.pos[k3 + 2];
+        if (z < minBackZ) minBackZ = z;
+      }
     }
 
-    // Side tie knot sits clearly in front of the outer side tie point (gathered side edge!)
-    const tiedKnotPos = new THREE.Vector3(
-      outerX + s * 0.006,
-      this.yTie + 0.012,
-      Math.max(outerZ, maxFrontZ) + this.tieRadius + 0.006
-    );
-    // Untied knot hangs neatly at the outer wall hook beside the outer curtain edge (NEVER over the curtain!)
-    const sway = Math.sin(elapsed * 2.0 + this.phaseSeed) * 0.005 * (1.0 - tie + 0.35 * this.rippleImpulse);
-    const untiedKnotPos = new THREE.Vector3(
-      this.hookPos.x + s * 0.008 + sway,
-      this.hookPos.y - 0.145,
-      this.hookPos.z + 0.022
-    );
+    const r = this.tieRadius;
+    const hookOut = Math.max(Math.abs(this.hookPos.x), outerOut + r + 0.022);
+    // Keep the rope centered right at row jTie (narrowest pinched waist) so it hugs the fold snugly
+    // without dipping into wider lower rows, and relaxes cleanly while swinging around the open inner edge!
+    const tiedTightness = smoothstep(0.72, 1.0, wrapFrac);
+    const innerOut = innerOutBand + (innerOutExact - innerOutBand) * tiedTightness;
+    const swingFactor = Math.exp(-Math.pow((wrapFrac - 0.48) / 0.16, 2));
+    const behindZ = Math.min(this.hookPos.z, minBackZ - r - 0.015);
+    const clearInnerOut = innerOut - r - (0.004 + 0.012 * swingFactor);
+    const clearOuterOut = outerOut + 0.007;
+    const frontClearZ = maxFrontZ + r + 0.006;
 
-    const knotPos = untiedKnotPos.clone().lerp(tiedKnotPos, tie);
-    this.knotGroup.position.copy(knotPos);
-    // Subtle natural pendulum sway on twin tassels
-    const tasselSwing = sway * 14.0 + (this.tieBlend - this.prevTieBlend) * 1.6 * s;
-    for (const t of this.tassels) {
-      t.pivot.rotation.z = t.baseFlare + tasselSwing;
+    // Precompute a conservative sliding-window front envelope across columns so no straight
+    // tube chord between adjacent rope samples can ever clip a pleat crest!
+    const colEnvFrontZ = new Float32Array(this.cols);
+    for (let i = 0; i < this.cols; i++) {
+      let localMax = colFrontZ[i];
+      for (let d = -3; d <= 3; d++) {
+        const ci = Math.min(this.nx, Math.max(0, i + d));
+        if (colFrontZ[ci] > localMax) localMax = colFrontZ[ci];
+      }
+      colEnvFrontZ[i] = localMax;
     }
 
-    // Build smooth 3D rope loop:
-    //   tie = 1: starts at outer side knot -> follows the gathered fold contour snugly in front of the
-    //            cinched waist -> wraps tightly around the inner gathered fold edge -> returns cleanly
-    //            BEHIND the fabric (minBackZ - 0.012) back to the outer wall hook & side knot!
-    //   tie = 0: hangs neatly in a compact vertical loop from the outer wall hook down to the dangling side knot!
+    // Sample a point along the non-intersecting physical wrap path u in [0, 1]
+    // (u = 0 at outer wall hook -> strictly behind -> around open inner edge -> strictly in front -> u = 1 at outer knot)
+    const sampleWrapPath = (u) => {
+      if (u <= 0.40) {
+        // Zone 1: strictly BEHIND the curtain fabric (outer wall hook -> behind clearInnerOut)
+        const f = u / 0.40;
+        const moveF = Math.min(1.0, f / 0.90);
+        const fe = smoothstep(0.0, 1.0, moveF);
+        const out = hookOut + (clearInnerOut - hookOut) * moveF;
+        const y = this.hookPos.y + (this.yTie - this.hookPos.y) * fe;
+        const z = this.hookPos.z + (behindZ - this.hookPos.z) * smoothstep(0.0, 0.05, f);
+        return new THREE.Vector3(s * out, y, z);
+      }
+      if (u <= 0.56) {
+        // Zone 2: curves snugly AROUND the open inner edge right at row jTie (zero floating loop!)
+        const f = (u - 0.40) / 0.16;
+        const theta = f * Math.PI;
+        const midZ = 0.5 * (behindZ + frontClearZ);
+        const halfDepth = 0.5 * (frontClearZ - behindZ);
+        const out = clearInnerOut - (0.002 + 0.010 * swingFactor) * Math.sin(theta);
+        const y = this.yTie - 0.002 * Math.sin(theta);
+        const z = midZ - halfDepth * Math.cos(theta);
+        return new THREE.Vector3(s * out, y, z);
+      }
+      // Zone 3: sweeps snugly across the FRONT of the gathered folds (clearInnerOut -> clearOuterOut)
+      const f = (u - 0.56) / 0.44; // 0 = inner edge -> 1 = outer side knot
+      const colF = (1.0 - f) * this.nx; // nx (inner) -> 0 (outer)
+      const c0 = Math.min(this.nx, Math.max(0, Math.floor(colF)));
+      const c1 = Math.min(this.nx, c0 + 1);
+      const frac = colF - c0;
+      const sampledOut = colOut[c0] + (colOut[c1] - colOut[c0]) * frac;
+      const sampledEnvZ = colEnvFrontZ[c0] + (colEnvFrontZ[c1] - colEnvFrontZ[c0]) * frac;
+
+      const innerBlend = 1.0 - smoothstep(0.0, 0.14, f);
+      const outerBlend = smoothstep(0.86, 1.0, f);
+      const out = sampledOut + (clearInnerOut - sampledOut) * innerBlend + (clearOuterOut - sampledOut) * outerBlend;
+
+      // Hug front pleats snugly while remaining strictly in front of EVERY pleat crest!
+      const localFrontZ = sampledEnvZ + r + 0.006;
+      const z = Math.max(localFrontZ, frontClearZ - 0.004 * (1.0 - innerBlend));
+
+      // Gentle cradle slope rising cleanly toward the outer side knot
+      const y = this.yTie + 0.014 * f - 0.008 * Math.sin(f * Math.PI);
+      return new THREE.Vector3(s * out, y, z);
+    };
+
+    // Subtle breeze sway on the hanging outer tail slack
+    const sway = Math.sin(elapsed * 2.0 + this.phaseSeed) * 0.004 * (1.0 - wrapFrac + 0.3 * this.rippleImpulse);
+    const slackLen = 0.23 * (1.0 - wrapFrac); // hanging drop below wall hook when untied (0 when fully tied)
+
+    // Construct the continuous 3D rope curve:
+    //  - First part: hanging tail outside the outer curtain edge (from bottom of hanging loop up to wall hook)
+    //  - Second part: wrapped portion from wall hook (u = 0) to the moving knot end (u = wrapFrac)
     const segs = this.tieSegs;
-    const frontSegs = Math.floor(segs * 0.52);
     const pts = [];
+    const slackFrac = 1.0 - wrapFrac;
 
     for (let k = 0; k <= segs; k++) {
-      const u = k / segs;
-
-      // --- 1. TIED POSE (conforms tightly to gathered fold, never crosses flat curtain face!) ---
-      let tx, ty, tz;
-      if (k <= frontSegs) {
-        // Front half: follows the exact sampled gathered-fold vertices from outer tie knot -> inner gathered edge!
-        const f = k / frontSegs; // 0 = outer knot -> 1 = inner gathered edge
-        const colF = f * this.nx;
-        const c0 = Math.min(this.nx, Math.floor(colF));
-        const c1 = Math.min(this.nx, c0 + 1);
-        const frac = colF - c0;
-        const k0 = (jTie * this.cols + c0) * 3;
-        const k1 = (jTie * this.cols + c1) * 3;
-        const fx = this.pos[k0] + (this.pos[k1] - this.pos[k0]) * frac;
-        const fz = this.pos[k0 + 2] + (this.pos[k1 + 2] - this.pos[k0 + 2]) * frac;
-
-        // Smooth rounded front cradle hugging the gathered waist envelope (always clearly in front of pleats!)
-        const archZ = Math.max(fz, this.zBase - 0.015 + (maxFrontZ - (this.zBase - 0.015)) * Math.sin(f * Math.PI * 0.88 + 0.12));
-        // Slight wrap right around the inner gathered fold tip (no floating gap!)
-        const edgeWrapX = fx - s * (0.006 * Math.pow(f, 3.0)) + s * (0.006 * Math.pow(1.0 - f, 3.0));
-        // Graceful diagonal cradle dipping gently as it catches the inner gathered fold, rising cleanly to the side knot
-        const diagDrop = -0.028 * Math.sin(f * Math.PI * 0.72);
-        tx = edgeWrapX;
-        ty = this.yTie + 0.012 * (1.0 - f) + diagDrop;
-        tz = archZ + this.tieRadius + 0.0045;
+      const t = k / segs;
+      if (wrapFrac <= 0.001) {
+        // Fully untied: compact hanging loop strictly OUTSIDE the outer curtain edge at hookPos!
+        const ang = t * Math.PI * 2.0;
+        const up = 0.5 - 0.5 * Math.cos(ang); // 0 at bottom knot -> 1 at wall hook -> 0 at bottom knot
+        const spread = Math.sin(ang) * 0.012;
+        const px = s * (hookOut + 0.012 * (1.0 - up)) + spread + sway * (1.0 - up);
+        const py = (this.hookPos.y - 0.165) + 0.165 * up;
+        const pz = (this.hookPos.z + 0.036) + (this.hookPos.z - (this.hookPos.z + 0.036)) * up + 0.006 * Math.sin(up * Math.PI);
+        pts.push(new THREE.Vector3(px, py, pz));
+      } else if (t < slackFrac) {
+        // Hanging slack tail strictly OUTSIDE the outer curtain edge rising smoothly up to the wall hook!
+        const f = slackFrac > 1e-4 ? t / slackFrac : 1.0; // 0 = hanging tail bottom -> 1 = wall hook
+        const px = s * (hookOut + 0.010 * (1.0 - f)) + sway * (1.0 - f);
+        const py = (this.hookPos.y - slackLen) + slackLen * f;
+        const pz = (this.hookPos.z + 0.018 * (1.0 - f));
+        pts.push(new THREE.Vector3(px, py, pz));
       } else {
-        // Back half: turns smoothly around the inner gathered edge and passes cleanly BEHIND the fabric to the outer hook!
-        const f = (k - frontSegs) / (segs - frontSegs); // 0 = inner gathered edge -> 1 = outer tie knot/hook
-        const turn = smoothstep(0.0, 0.22, f);
-        const backReturn = smoothstep(0.15, 0.92, f);
-        const toKnot = smoothstep(0.84, 1.0, f);
-
-        const behindZ = Math.min(minBackZ - 0.012, this.hookPos.z + 0.006);
-        const innerFrontZ = innerZ + this.tieRadius + 0.004;
-
-        tx = (innerX - s * 0.006) + (tiedKnotPos.x - (innerX - s * 0.006)) * backReturn;
-        ty = (this.yTie - 0.022) + (this.hookPos.y - (this.yTie - 0.022)) * backReturn + (tiedKnotPos.y - this.hookPos.y) * toKnot;
-        tz = innerFrontZ + (behindZ - innerFrontZ) * turn + (tiedKnotPos.z - behindZ) * toKnot;
+        // Active wrapped rope smoothly following sampleWrapPath from wall hook (u=0) -> moving free end (u=wrapFrac)!
+        const f = wrapFrac > 1e-4 ? (t - slackFrac) / wrapFrac : 1.0;
+        const u = Math.max(0.0, Math.min(1.0, f * wrapFrac));
+        pts.push(sampleWrapPath(u));
       }
+    }
 
-      // --- 2. UNTIED / HANGING POSE (stays neatly at the outer side wall hook, NEVER crosses the curtain!) ---
-      const loopAng = u * Math.PI * 2.0; // 0 & 1 = knot at bottom, 0.5 = wall hook at top
-      const upFactor = 0.5 - 0.5 * Math.cos(loopAng); // 0 at knot -> 1 at wall hook -> 0 at knot
-      const spread = Math.sin(loopAng) * 0.014;
-      const hx = this.hookPos.x + s * (0.010 * (1.0 - upFactor)) + spread + sway * (1.0 - upFactor);
-      const hy = untiedKnotPos.y + (this.hookPos.y - untiedKnotPos.y) * upFactor;
-      const hz = untiedKnotPos.z + (this.hookPos.z - untiedKnotPos.z) * upFactor + 0.008 * Math.sin(upFactor * Math.PI);
+    // Place sculpted gold knot & twin tassels right on the moving free end of the rope,
+    // nudged slightly outward along the local clearance normal so even the 16 mm knot never clips fabric!
+    const endPt = pts[segs].clone();
+    if (wrapFrac <= 0.001) {
+      // Resting cleanly at the bottom of the hanging wall-hook loop
+      endPt.set(s * (hookOut + 0.012) + sway, this.hookPos.y - 0.165, this.hookPos.z + 0.038);
+    } else if (wrapFrac < 0.40) {
+      // Strictly behind the curtain -> keep knot clearance behind back pleats
+      endPt.z = Math.min(endPt.z, minBackZ - 0.026);
+    } else if (wrapFrac < 0.56) {
+      // Turning around open inner edge in empty air -> keep strictly inward of inner edge
+      endPt.x = s * Math.min(endPt.x * s, innerOut - 0.028);
+    } else {
+      // Sweeping across front / tied at outer side -> keep cleanly in front of pleats!
+      endPt.z += 0.006;
+    }
+    this.knotGroup.position.copy(endPt);
 
-      // Blend cleanly between outer hanging loop and gathered side tie!
-      const px = hx + (tx - hx) * tie;
-      const py = hy + (ty - hy) * tie;
-      const pz = hz + (tz - hz) * tie;
-      pts.push(new THREE.Vector3(px, py, pz));
+    // Subtle natural pendulum sway on twin tassels
+    const tasselSwing = sway * 14.0 + (this.tieBlend - this.prevTieBlend) * 1.4 * s;
+    for (const t of this.tassels) {
+      t.pivot.rotation.z = t.baseFlare + tasselSwing;
     }
 
     // Rebuild smooth tubular cord geometry using parallel transport frames
     const posAttr = this.tieGeo.attributes.position;
     const arr = posAttr.array;
     const rSegs = this.tieRadSegs;
-    const r = this.tieRadius;
     const tan = new THREE.Vector3();
     const norm = new THREE.Vector3();
     const binorm = new THREE.Vector3();
@@ -516,26 +587,33 @@ export class VelvetCurtainPanel {
     }
     posAttr.needsUpdate = true;
     this.tieGeo.computeVertexNormals();
+    this.lastRopePts = pts; // exposed for exact geometric non-intersection verification
   }
 
-  /** Advance real-time curtain ring glide, tieback cinch/release, and spring-damper velvet cloth physics! */
+  /** Advance real-time curtain ring glide, physical tieback wrap/unwrap, and spring-damper velvet cloth physics! */
   update(dt, elapsed) {
     const step = Math.min(Math.max(dt, 0.001), 0.04);
     this.prevDrawBlend = this.drawBlend;
     this.prevTieBlend = this.tieBlend;
 
-    // Strict two-stage choreography so the tieback rope NEVER crosses over open/moving curtain fabric:
-    //  Closing: rope unties and retracts cleanly to outer side wall hook FIRST -> then rings glide to center!
-    //  Opening: rings gather velvet fully back to the side FIRST -> then rope wraps & ties neatly at the side!
+    // Strict two-stage physical choreography so the rope NEVER passes through moving or stationary fabric:
+    //  Closing: rope unwraps completely around the open inner edge back to the outer wall hook FIRST (tieBlend === 0)
+    //           -> ONLY THEN do the rings glide to center to close the curtain!
+    //  Opening: rings gather velvet ALL the way back to the side FIRST (drawBlend === 0 AND cloth arrived near xInnerOpen)
+    //           -> ONLY THEN does the rope feed behind, swing around the open inner edge, and wrap & tie in front!
+    const jTie = Math.round(this.tieVt * this.ny);
+    const liveInnerX = this.pos[(jTie * this.cols + this.nx) * 3];
+    const clothGathered = Math.abs(liveInnerX - this.xInnerOpen) < 0.10;
+
     if (this.isClosed) {
-      this.tieBlend = Math.max(0.0, this.tieBlend - step * 2.4);
-      if (this.tieBlend < 0.15) {
+      this.tieBlend = Math.max(0.0, this.tieBlend - step * 1.45);
+      if (this.tieBlend <= 0.001) {
         this.drawBlend = Math.min(1.0, this.drawBlend + step * 0.92);
       }
     } else {
       this.drawBlend = Math.max(0.0, this.drawBlend - step * 0.92);
-      if (this.drawBlend < 0.16) {
-        this.tieBlend = Math.min(1.0, this.tieBlend + step * 1.95);
+      if (this.drawBlend <= 0.001 && clothGathered) {
+        this.tieBlend = Math.min(1.0, this.tieBlend + step * 1.35);
       }
     }
 
