@@ -952,6 +952,56 @@ def generate_wall_and_molding_textures():
     save_img(Image.fromarray((m_rough * 255).astype(np.uint8)), "molding_satin_rough.jpg", quality=90)
 
 
+def generate_cabinet_walnut_textures():
+    """Generate 100% seamless hand-rubbed figured cabinet walnut PBR maps (grain strictly along horizontal U!)."""
+    sz = 1024
+    # Exact periodic coordinates [0, 2*pi) -> guaranteed zero wrap seams in U or V!
+    u = np.linspace(0.0, 2.0 * np.pi, sz, endpoint=False)[None, :]
+    v = np.linspace(0.0, 2.0 * np.pi, sz, endpoint=False)[:, None]
+
+    # Periodic warp fields for organic cathedral walnut figure (flowing cleanly along U!)
+    w_broad = _periodic_pink_noise(sz, seed=8401, power=1.95, f_min=1.0, f_max=8.0)
+    w_mid = _periodic_pink_noise(sz, seed=8402, power=1.55, f_min=4.0, f_max=28.0)
+    w_fine = _periodic_pink_noise(sz, seed=8403, power=1.15, f_min=20.0, f_max=140.0)
+
+    # Anisotropic smooth pores strictly elongated along U (wood vessels)
+    rng = np.random.default_rng(8404)
+    pores_raw = rng.normal(0.0, 1.0, (sz, sz)).astype(np.float32)
+    pores_fft = np.fft.fft2(pores_raw)
+    fx = np.fft.fftfreq(sz) * sz
+    fy = np.fft.fftfreq(sz) * sz
+    FX, FY = np.meshgrid(fx, fy)
+    # Keep high-frequency V detail & smooth along U -> authentic crisp horizontal wood pores!
+    pore_filter = np.exp(-((FX / 28.0) ** 2 + (FY / 220.0) ** 2))
+    pores = np.fft.ifft2(pores_fft * pore_filter).real.astype(np.float32)
+    pores /= (pores.std() + 1e-6)
+
+    # Layered periodic cathedral rings (strictly periodic in 2*pi along both U and V!)
+    ring_phase = v * 14.0 + 1.65 * w_broad + 0.42 * w_mid + 0.35 * np.sin(u * 2.0 + v * 2.0)
+    r1 = 0.5 + 0.5 * np.sin(ring_phase)
+    r2 = 0.5 + 0.5 * np.sin(ring_phase * 2.0 + 0.6 * w_mid)
+    r3 = 0.5 + 0.5 * np.sin(v * 6.0 + 1.1 * w_broad + 0.5 * np.cos(u * 1.0))
+
+    # Rich, velvety dark-warm American black walnut figure (zero plank stripes!)
+    figure = 0.46 * (r1 ** 1.35) + 0.24 * r2 + 0.20 * r3 + 0.10 * np.clip(0.5 + 0.25 * w_broad, 0.0, 1.0)
+    figure = np.clip(figure + 0.055 * pores + 0.025 * w_fine, 0.0, 1.0)
+
+    # Deep warm chocolate-chestnut walnut palette (harmonizes with dining table!)
+    r_ch = np.clip(30.0 + figure * 124.0, 18, 178).astype(np.uint8)
+    g_ch = np.clip(16.0 + figure * 72.0, 10, 112).astype(np.uint8)
+    b_ch = np.clip(9.0 + figure * 40.0, 6, 66).astype(np.uint8)
+    albedo = Image.fromarray(np.stack([r_ch, g_ch, b_ch], axis=-1))
+    save_img(albedo, "cabinet_walnut_albedo.jpg", quality=92)
+
+    # Silky hand-rubbed satin lacquer roughness (smoother over dense latewood, slightly more matte in open pores)
+    rough = np.clip((0.26 + 0.16 * (1.0 - figure) - 0.03 * np.clip(pores, -1.5, 1.5)) * 255.0, 52, 138).astype(np.uint8)
+    save_img(Image.fromarray(rough), "cabinet_walnut_rough.jpg", quality=90)
+
+    # Crisp fine wood-vessel normal map
+    height = np.clip(0.50 + 0.22 * figure + 0.14 * np.clip(pores, -2.0, 2.0), 0.0, 1.0)
+    save_height_as_normal_map(Image.fromarray((height * 255.0).astype(np.uint8)), "cabinet_walnut_normal.png", strength=1.45)
+
+
 def main():
     generate_wood_textures()
     generate_textile_textures()
@@ -960,6 +1010,7 @@ def main():
     generate_food_and_ceramic_textures()
     generate_latkes_textures()
     generate_wall_and_molding_textures()
+    generate_cabinet_walnut_textures()
     generate_carved_silver_textures()
     # Preserve the photorealistic winter_night_backdrop.jpg if already installed
     if not os.path.exists(os.path.join(TEXTURES_DIR, "winter_night_backdrop.jpg")):

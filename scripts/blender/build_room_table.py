@@ -62,6 +62,326 @@ def make_box(name, cx, cy, cz, sx, sy, sz, mat, uv_scale=1.0, bevel=0.0):
     return obj
 
 
+def make_wood_box(name, cx, cy, cz, sx, sy, sz, mat, grain_axis='Y', uv_scale=0.90, uv_offset=(0.0, 0.0), bevel=0.003):
+    """Create a beveled cabinetry box with exact grain-aligned 1:1 metric UVs (U runs along wood grain!)."""
+    bm = bmesh.new()
+    bmesh.ops.create_cube(bm, size=1.0)
+    for v in bm.verts:
+        v.co.x = v.co.x * sx + cx
+        v.co.y = v.co.y * sy + cy
+        v.co.z = v.co.z * sz + cz
+    if bevel > 0.0:
+        bmesh.ops.bevel(bm, geom=bm.edges[:], offset=bevel, segments=2, affect='EDGES', clamp_overlap=True)
+    bmesh.ops.recalc_face_normals(bm, faces=bm.faces)
+    uv_layer = bm.loops.layers.uv.new("UVMap")
+    ou, ov = uv_offset
+    for f in bm.faces:
+        n = f.normal
+        for loop in f.loops:
+            lx = loop.vert.co.x - cx
+            ly = loop.vert.co.y - cy
+            lz = loop.vert.co.z - cz
+            if grain_axis == 'Z':
+                # Vertical wood grain along Z (legs, pilasters, vertical stiles)
+                if abs(n.x) > 0.7:
+                    u, v = lz * uv_scale, ly * uv_scale
+                elif abs(n.y) > 0.7:
+                    u, v = lz * uv_scale, lx * uv_scale
+                else:
+                    u, v = lx * uv_scale, ly * uv_scale
+            elif grain_axis == 'X':
+                # Depth-wise horizontal grain along X (side panel rails & panels)
+                if abs(n.z) > 0.7:
+                    u, v = lx * uv_scale, ly * uv_scale
+                elif abs(n.y) > 0.7:
+                    u, v = lx * uv_scale, lz * uv_scale
+                else:
+                    u, v = ly * uv_scale, lz * uv_scale
+            else:
+                # Lengthwise horizontal grain along Y (top slab, drawer fronts, horizontal rails, plinth)
+                if abs(n.z) > 0.7:
+                    u, v = ly * uv_scale, lx * uv_scale
+                elif abs(n.x) > 0.7:
+                    u, v = ly * uv_scale, lz * uv_scale
+                else:
+                    u, v = lx * uv_scale, lz * uv_scale
+            loop[uv_layer].uv = (u + ou, v + ov)
+    mesh = bpy.data.meshes.new(name)
+    bm.to_mesh(mesh)
+    bm.free()
+    obj = bpy.data.objects.new(name, mesh)
+    bpy.context.collection.objects.link(obj)
+    if bevel > 0.0:
+        set_smooth(obj, 36.0)
+    if mat:
+        obj.data.materials.append(mat)
+    return obj
+
+
+def build_heirloom_sideboard(sb_x, sb_y, mat_walnut, mat_recess, mat_brass):
+    """Build a realistic heirloom 9-drawer figured walnut sideboard/credenza along the right wall (facing -X):
+    - Stepped bullnose overhanging top (Z = 0.784..0.822 m, lengthwise Y grain)
+    - Dark recessed carcass core for crisp 5-6 mm shadow reveal seams around every drawer
+    - 4 vertical face-frame pilasters (vertical Z grain) dividing 3 balanced bays
+    - 9 graduated beveled drawers (3 top, 3 mid, 3 bottom) with mitered frame-and-panel trim & unique grain offsets
+    - 15 turned antique-brass mushroom knobs with stepped circular rosette backplates
+    - 4 tapered turned walnut legs (vertical Z grain) with brass sabot ferrule feet
+    - Framed recessed side panels (+Y and -Y)
+    """
+    parts = []
+    # Front face of recessed carcass is at X = sb_x - 0.228 (2.272)
+    # Drawer faces sit proud at X_front = sb_x - 0.248 (2.252), miter trim at X = sb_x - 0.253 (2.247)
+    x_carcass_front = sb_x - 0.226
+    x_stile_front = sb_x - 0.240
+    x_drawer_front = sb_x - 0.248
+    x_trim_front = sb_x - 0.253
+
+    # 1. Stepped overhanging molded walnut tabletop (top surface Z = 0.822 so lamp sits flush!)
+    parts.append(make_wood_box("SB_TopSlab", sb_x - 0.008, sb_y, 0.809, 0.530, 1.520, 0.026, mat_walnut, grain_axis='Y', uv_scale=0.82, uv_offset=(0.12, 0.25), bevel=0.005))
+    parts.append(make_wood_box("SB_TopCornice", sb_x - 0.002, sb_y, 0.789, 0.496, 1.476, 0.014, mat_walnut, grain_axis='Y', uv_scale=0.85, uv_offset=(0.37, 0.61), bevel=0.003))
+
+    # 2. Dark recessed carcass body (creates genuine dark shadow gaps between every drawer & stile!)
+    parts.append(make_wood_box("SB_CarcassCore", sb_x + 0.009, sb_y, 0.464, 0.470, 1.428, 0.638, mat_recess, grain_axis='Y', uv_scale=0.85, bevel=0.002))
+
+    # 3. Stepped lower plinth base molding (Z = 0.132..0.174 m)
+    parts.append(make_wood_box("SB_PlinthBase", sb_x - 0.004, sb_y, 0.153, 0.496, 1.464, 0.042, mat_walnut, grain_axis='Y', uv_scale=0.88, uv_offset=(0.54, 0.18), bevel=0.004))
+
+    # 4. Face frame: 4 vertical walnut pilasters (vertical Z grain!) + horizontal divider rails (horizontal Y grain!)
+    stile_ys = [sb_y - 0.696, sb_y - 0.228, sb_y + 0.228, sb_y + 0.696]
+    for idx_s, sy in enumerate(stile_ys):
+        sw = 0.046 if idx_s in (0, 3) else 0.038
+        parts.append(
+            make_wood_box(
+                f"SB_Stile_{idx_s}",
+                x_stile_front + 0.012,
+                sy,
+                0.476,
+                0.024,
+                sw,
+                0.612,
+                mat_walnut,
+                grain_axis='Z',
+                uv_scale=0.92,
+                uv_offset=(0.17 * idx_s, 0.31 * idx_s),
+                bevel=0.0025,
+            )
+        )
+
+    for idx_r, (rz, rh) in enumerate([(0.774, 0.016), (0.616, 0.018), (0.404, 0.018), (0.179, 0.014)]):
+        parts.append(
+            make_wood_box(
+                f"SB_Rail_{idx_r}",
+                x_stile_front + 0.010,
+                sb_y,
+                rz,
+                0.020,
+                1.434,
+                rh,
+                mat_walnut,
+                grain_axis='Y',
+                uv_scale=0.90,
+                uv_offset=(0.23 * idx_r, 0.41 * idx_r),
+                bevel=0.002,
+            )
+        )
+
+    # 5. Helper to create a sculpted antique-brass mushroom knob + stepped circular rosette backplate facing -X!
+    def add_brass_knob(kname, x_mount, ky, kz):
+        knob_prof = [
+            (0.0195, 0.000),  # rosette backplate flush on drawer face
+            (0.0195, 0.0025),
+            (0.0155, 0.0045),
+            (0.0115, 0.0065),
+            (0.0062, 0.0085), # turned narrow shank
+            (0.0056, 0.0145),
+            (0.0092, 0.0175), # mushroom knob flare
+            (0.0148, 0.0215),
+            (0.0158, 0.0248),
+            (0.0125, 0.0278), # rounded brass dome face
+            (0.0065, 0.0294),
+            (0.0012, 0.0300),
+        ]
+        kobj = create_lathe_mesh(kname, knob_prof, segments=24, cap_bottom=True, cap_top=True, mat=mat_brass)
+        # Lathe axis +Z -> rotate -90 deg around Y so knob projects along -X into the room!
+        kobj.rotation_euler = (0.0, -math.pi / 2.0, 0.0)
+        kobj.location = (x_mount, ky, kz)
+        return kobj
+
+    # 6. 9 Graduated Drawers (3 Bays x 3 Rows) with crisp dark shadow gaps, mitered frame-and-panel trim & brass knobs!
+    bay_centers = [sb_y - 0.462, sb_y, sb_y + 0.462]
+    # Exact drawer dimensions leaving crisp 5-6 mm dark shadow gaps around every drawer front!
+    row_specs = [
+        # (tag, z_center, height, num_knobs)
+        ("Top", 0.696, 0.132, 1),
+        ("Mid", 0.510, 0.184, 2),
+        ("Bot", 0.292, 0.200, 2),
+    ]
+    drawer_w = 0.402
+
+    for r_idx, (r_tag, dz, dh, n_knobs) in enumerate(row_specs):
+        for b_idx, dy in enumerate(bay_centers):
+            ou = (b_idx * 0.31 + r_idx * 0.19) % 1.0
+            ov = (b_idx * 0.23 + r_idx * 0.37) % 1.0
+            # Main beveled walnut drawer slab (proud of carcass by 22 mm, horizontal Y grain!)
+            parts.append(
+                make_wood_box(
+                    f"SB_Drawer_{r_tag}_{b_idx}",
+                    x_drawer_front + 0.010,
+                    dy,
+                    dz,
+                    0.020,
+                    drawer_w,
+                    dh,
+                    mat_walnut,
+                    grain_axis='Y',
+                    uv_scale=0.88,
+                    uv_offset=(ou, ov),
+                    bevel=0.003,
+                )
+            )
+            # Raised mitered perimeter trim strips framing an inset walnut center panel (true frame-and-panel joinery!)
+            trim_t = 0.016   # trim bar width
+            trim_d = 0.006   # proud depth (6 mm relief catching crisp sidelight!)
+            # Top & bottom horizontal drawer rails (horizontal Y grain)
+            for s_z, zt in (("T", dz + dh * 0.5 - trim_t * 0.5 - 0.004), ("B", dz - dh * 0.5 + trim_t * 0.5 + 0.004)):
+                parts.append(
+                    make_wood_box(
+                        f"SB_DTrimH_{r_tag}_{b_idx}_{s_z}",
+                        x_trim_front + trim_d * 0.5,
+                        dy,
+                        zt,
+                        trim_d,
+                        drawer_w - 0.008,
+                        trim_t,
+                        mat_walnut,
+                        grain_axis='Y',
+                        uv_scale=0.92,
+                        uv_offset=(ou + 0.13, ov + 0.07),
+                        bevel=0.0018,
+                    )
+                )
+            # Left & right vertical drawer stiles (vertical Z grain!)
+            for s_y, yt in (("L", dy - drawer_w * 0.5 + trim_t * 0.5 + 0.004), ("R", dy + drawer_w * 0.5 - trim_t * 0.5 - 0.004)):
+                parts.append(
+                    make_wood_box(
+                        f"SB_DTrimV_{r_tag}_{b_idx}_{s_y}",
+                        x_trim_front + trim_d * 0.5,
+                        yt,
+                        dz,
+                        trim_d,
+                        trim_t,
+                        dh - trim_t * 2.0 - 0.008,
+                        mat_walnut,
+                        grain_axis='Z',
+                        uv_scale=0.92,
+                        uv_offset=(ou + 0.29, ov + 0.19),
+                        bevel=0.0018,
+                    )
+                )
+            # Turned antique-brass mushroom knobs with stepped rosette backplates!
+            if n_knobs == 1:
+                parts.append(add_brass_knob(f"SB_Knob_{r_tag}_{b_idx}_C", x_drawer_front + 0.001, dy, dz))
+            else:
+                for k_sgn, k_tag in ((-1.0, "L"), (1.0, "R")):
+                    parts.append(add_brass_knob(f"SB_Knob_{r_tag}_{b_idx}_{k_tag}", x_drawer_front + 0.001, dy + k_sgn * 0.106, dz))
+
+    # 7. Framed walnut side panels (+Y and -Y ends with proper vertical stiles & horizontal rails!)
+    for s_tag, s_dir in (("NegY", -1.0), ("PosY", 1.0)):
+        y_side = sb_y + s_dir * 0.722
+        # Recessed center panel (grain runs horizontally along X!)
+        parts.append(
+            make_wood_box(
+                f"SB_SidePanel_{s_tag}",
+                sb_x + 0.004,
+                y_side - s_dir * 0.004,
+                0.476,
+                0.380,
+                0.012,
+                0.500,
+                mat_walnut,
+                grain_axis='X',
+                uv_scale=0.88,
+                uv_offset=(0.42 if s_dir > 0 else 0.15, 0.28),
+                bevel=0.002,
+            )
+        )
+        # Front & rear vertical side stiles (vertical Z grain!)
+        for sx_off, s_xtag in ((-0.210, "F"), (0.214, "B")):
+            parts.append(
+                make_wood_box(
+                    f"SB_SideStile_{s_tag}_{s_xtag}",
+                    sb_x + sx_off,
+                    y_side,
+                    0.476,
+                    0.052,
+                    0.018,
+                    0.610,
+                    mat_walnut,
+                    grain_axis='Z',
+                    uv_scale=0.92,
+                    uv_offset=(0.11, 0.53),
+                    bevel=0.0025,
+                )
+            )
+        # Top & bottom horizontal side rails (horizontal X grain!)
+        for rz, rh, r_tag in ((0.752, 0.056, "T"), (0.200, 0.056, "B")):
+            parts.append(
+                make_wood_box(
+                    f"SB_SideRail_{s_tag}_{r_tag}",
+                    sb_x + 0.002,
+                    y_side,
+                    rz,
+                    0.376,
+                    0.018,
+                    rh,
+                    mat_walnut,
+                    grain_axis='X',
+                    uv_scale=0.92,
+                    uv_offset=(0.64, 0.22),
+                    bevel=0.0025,
+                )
+            )
+
+    # 8. 4 Tapered Turned Walnut Furniture Legs (Z = 0.000..0.140 m) with Antique-Brass Sabot Ferrule Feet!
+    leg_walnut_prof = [
+        (0.0175, 0.030),
+        (0.0205, 0.068),
+        (0.0245, 0.106),
+        (0.0275, 0.122),
+        (0.0245, 0.130),
+        (0.0265, 0.142),
+    ]
+    leg_brass_prof = [
+        (0.0158, 0.000),
+        (0.0165, 0.006),
+        (0.0182, 0.030),
+        (0.0190, 0.033),
+        (0.0175, 0.034),
+    ]
+    for idx_lx, lx in enumerate((sb_x - 0.195, sb_x + 0.195)):
+        for idx_ly, ly in enumerate((sb_y - 0.655, sb_y + 0.655)):
+            leg = create_lathe_mesh(f"SB_LegWood_{idx_lx}_{idx_ly}", leg_walnut_prof, segments=24, cap_bottom=True, cap_top=True, mat=mat_walnut)
+            # Assign clean vertical wood-grain UVs along the lathe leg (U = vertical Z, V = circumference)
+            bm_l = bmesh.new()
+            bm_l.from_mesh(leg.data)
+            uv_l = bm_l.loops.layers.uv.new("UVMap")
+            for f in bm_l.faces:
+                for loop in f.loops:
+                    co = loop.vert.co
+                    ang = math.atan2(co.y, co.x)
+                    loop[uv_l].uv = (co.z * 0.92 + 0.2 * idx_lx, ang * 0.025 + 0.3 * idx_ly)
+            bm_l.to_mesh(leg.data)
+            bm_l.free()
+            leg.location = (lx, ly, 0.0)
+            parts.append(leg)
+
+            foot = create_lathe_mesh(f"SB_LegBrassFoot_{idx_lx}_{idx_ly}", leg_brass_prof, segments=24, cap_bottom=True, cap_top=True, mat=mat_brass)
+            foot.location = (lx, ly, 0.0)
+            parts.append(foot)
+
+    return join_objects(parts, "Sideboard_Credenza")
+
+
 def bake_lightmap_for_object(obj, out_jpg_path, res=1024, samples=32, lights=None):
     """Create non-overlapping UVMap_Light (TEXCOORD_1) on obj and bake Cycles combined diffuse/AO lightmap to JPG."""
     scene = bpy.context.scene
@@ -704,8 +1024,26 @@ def build_room():
     mat_walnut = make_pbr_material(
         "SideboardWalnut",
         metallic=0.0,
-        roughness=0.38,
-        color_tex_path=os.path.join(TEXTURES_DIR, "walnut_albedo.jpg"),
+        roughness=0.34,
+        coat=0.28,
+        coat_roughness=0.22,
+        color_tex_path=os.path.join(TEXTURES_DIR, "cabinet_walnut_albedo.jpg"),
+        rough_tex_path=os.path.join(TEXTURES_DIR, "cabinet_walnut_rough.jpg"),
+        bump_tex_path=os.path.join(TEXTURES_DIR, "cabinet_walnut_normal.png"),
+        bump_strength=0.45,
+    )
+    mat_walnut_recess = make_pbr_material(
+        "SideboardRecessWalnut",
+        base_color=(0.032, 0.016, 0.009, 1.0),
+        metallic=0.0,
+        roughness=0.72,
+    )
+    mat_brass = make_pbr_material(
+        "SideboardBrassHardware",
+        base_color=(0.78, 0.56, 0.20, 1.0),
+        metallic=0.92,
+        roughness=0.22,
+        coat=0.18,
     )
     mat_sconce_shade = make_pbr_material(
         "WarmLinenShade",
@@ -912,15 +1250,11 @@ def build_room():
         static_arch.append(make_box(f"MuntinV_{mx:.2f}", mx, Y_WIN + 0.128, (wz0 + wz1) * 0.5, 0.026, 0.032, wz1 - wz0 - jamb_t - 0.008, mat_trim_white, bevel=0.004))
     static_arch.append(make_box("MuntinH_Mid", 0.0, Y_WIN + 0.128, 1.72, (wx - jamb_t - 0.004) * 2.0, 0.024, 0.028, mat_trim_white, bevel=0.004))
 
-    # 6. Warm Walnut Sideboard along Right Wall
+    # 6. Heirloom 9-Drawer Figured Walnut Sideboard / Credenza along Right Wall
+    #    Kept as dedicated object Sideboard_Credenza (cast/receive live shadows + crisp specular brass knobs!)
+    #    while present in the Cycles scene during room_shell baking so the wall & parquet floor get authentic AO!
     sb_x, sb_y = 2.50, 0.42
-    static_arch.append(make_box("SideboardBody", sb_x, sb_y, 0.45, 0.48, 1.44, 0.68, mat_walnut, uv_scale=0.6, bevel=0.006))
-    static_arch.append(make_box("SideboardTop", sb_x, sb_y, 0.805, 0.52, 1.50, 0.034, mat_walnut, uv_scale=0.6, bevel=0.006))
-    for lx in (sb_x - 0.20, sb_x + 0.20):
-        for ly in (sb_y - 0.66, sb_y + 0.66):
-            static_arch.append(make_box(f"SideboardLeg_{lx:.2f}_{ly:.2f}", lx, ly, 0.06, 0.045, 0.045, 0.12, mat_walnut))
-    for dy in (-0.45, 0.0, 0.45):
-        static_arch.append(make_box(f"SBDoor_{dy:.2f}", sb_x - 0.244, sb_y + dy, 0.45, 0.014, 0.38, 0.52, mat_walnut, bevel=0.004))
+    sideboard_obj = build_heirloom_sideboard(sb_x, sb_y, mat_walnut, mat_walnut_recess, mat_brass)
 
     # Join static architectural shell & bake Cycles GI/AO lightmap so every carved molding & dentil gets authentic soft AO!
     room_shell = join_objects(static_arch, "Room_Architecture")
@@ -1023,6 +1357,10 @@ def build_room():
 
 
 def main():
+    if "--only-room" in sys.argv:
+        build_room()
+        print("[room_table] room.glb and room_lightmap.jpg rebuilt.")
+        return
     build_dining_table()
     build_room()
     print("[room_table] room.glb, table.glb, and baked lightmaps complete.")

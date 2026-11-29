@@ -11,18 +11,18 @@
 
 import * as THREE from 'three';
 import { OrbitControls } from 'three/addons/controls/OrbitControls.js';
-import { GatedAssetLoader } from './asset-loader.js?v=20261129-4';
-import { computeHanukkahNight, getHanukkahSchedule, isShabbatForSelection, resolveHanukkahSeasonYear } from './hanukkah-calendar.js?v=20261129-4';
-import { CandleFlameRig } from './flames.js?v=20261129-4';
-import { createWinterNightExterior } from './winter-window.js?v=20261129-4';
-import { HanukkahMusicPlayer } from './hanukkah-music.js?v=20261129-4';
-import { RoomSoundEffects } from './sfx.js?v=20261129-4';
-import { GeltCoinPhysics } from './coin-physics.js?v=20261129-4';
-import { ChallahClothCover } from './phys-cloth.js?v=20261129-4';
-import { VelvetCurtainPanel } from './curtain-cloth.js?v=20261129-4';
-import { MatchStrikeEffect } from './match-strike.js?v=20261129-4';
+import { GatedAssetLoader } from './asset-loader.js?v=20261129-5';
+import { computeHanukkahNight, getHanukkahSchedule, isShabbatForSelection, resolveHanukkahSeasonYear } from './hanukkah-calendar.js?v=20261129-5';
+import { CandleFlameRig } from './flames.js?v=20261129-5';
+import { createWinterNightExterior } from './winter-window.js?v=20261129-5';
+import { HanukkahMusicPlayer } from './hanukkah-music.js?v=20261129-5';
+import { RoomSoundEffects } from './sfx.js?v=20261129-5';
+import { GeltCoinPhysics } from './coin-physics.js?v=20261129-5';
+import { ChallahClothCover } from './phys-cloth.js?v=20261129-5';
+import { VelvetCurtainPanel } from './curtain-cloth.js?v=20261129-5';
+import { MatchStrikeEffect } from './match-strike.js?v=20261129-5';
 
-const ASSET_VERSION = '20261129-4';
+const ASSET_VERSION = '20261129-5';
 const vUrl = (path) => `${path}?v=${ASSET_VERSION}`;
 
 // Exact world heights matching Blender exports (1 unit = 1 meter)
@@ -553,6 +553,16 @@ class HanukkahApp {
           m.lightMapIntensity = 0.45;
           m.needsUpdate = true;
           this.roomLightmapMats.push(m);
+        }
+      } else if (
+        obj.name.includes('Sideboard_Credenza') ||
+        (obj.parent && obj.parent.name && obj.parent.name.includes('Sideboard_Credenza'))
+      ) {
+        obj.castShadow = true;
+        obj.receiveShadow = true;
+        const mats = Array.isArray(obj.material) ? obj.material : [obj.material];
+        for (const m of mats) {
+          if (m) m.envMapIntensity = m.name && m.name.includes('Brass') ? 1.45 : 1.15;
         }
       } else if (
         obj.name.includes('Curtain_Left') ||
