@@ -1033,7 +1033,7 @@ def build_back_wall_door(y_back, mat_walnut, mat_recess, mat_brass, mat_silver):
         hinge.location = (-0.436, y_front + 0.004, h_z - 0.046)
         parts.append(hinge)
 
-    # Note: Frank Meisler Jerusalem Mezuzah (F210) is loaded as dedicated interactive GLB (jerusalem_mezuzah.glb)
+    # Note: Frank Meisler Gate Mezuzah (F200) is loaded as dedicated interactive GLB (gate_mezuzah.glb)
     door_obj = join_objects(parts, "BackDoor_Heirloom")
     set_smooth(door_obj, 22.0)
     return door_obj
@@ -1305,23 +1305,17 @@ def build_room():
     for sgn_b, tag in [(-1.0, "L"), (1.0, "R")]:
         static_arch.append(make_bolection_panel_frame(f"UpperBackFrame_{tag}", (sgn_b * 1.66, Y_BACK + 0.002, 1.72), 1.38, 1.18, 'Y', 1.0, mat_trim_white))
 
-    # Back wall Classical Interior Door Surround (jambs, plinth blocks, fluted casings, corner rosettes & pediment header!)
-    y_dtrim = Y_BACK + 0.003  # 3 mm proud of back wall face (Y_BACK = -2.60)
-    # Recessed door jamb lining inside the wall opening
+    # Back wall Classical Interior Door Surround — BOTH room-side (+Y) and hallway/approach-side (-Y)!
+    y_dtrim = Y_BACK + 0.003  # 3 mm proud of room-side back wall face (Y_BACK = -2.60)
+    y_dtrim_out = Y_BACK - back_t - 0.003  # 3 mm proud of hallway-side back wall face (Y = -2.720 -> -2.723)
+    # Recessed door jamb lining spanning the full wall opening (2 mm clear of both wall faces & trims -> ZERO overlap!)
     dj_t = 0.022
-    static_arch.append(make_box("DoorJamb_L", -door_hx + dj_t * 0.5, Y_BACK - 0.048, door_h * 0.5, dj_t, 0.104, door_h, mat_trim_white))
-    static_arch.append(make_box("DoorJamb_R", door_hx - dj_t * 0.5, Y_BACK - 0.048, door_h * 0.5, dj_t, 0.104, door_h, mat_trim_white))
-    static_arch.append(make_box("DoorJamb_Top", 0.0, Y_BACK - 0.048, door_h - dj_t * 0.5, (door_hx - dj_t) * 2.0, 0.104, dj_t, mat_trim_white))
-    # Tall Georgian plinth blocks at floor level so baseboards terminate cleanly!
+    static_arch.append(make_box("DoorJamb_L", -door_hx + dj_t * 0.5, Y_BACK - back_t * 0.5, door_h * 0.5, dj_t, back_t + 0.004, door_h, mat_trim_white))
+    static_arch.append(make_box("DoorJamb_R", door_hx - dj_t * 0.5, Y_BACK - back_t * 0.5, door_h * 0.5, dj_t, back_t + 0.004, door_h, mat_trim_white))
+    static_arch.append(make_box("DoorJamb_Top", 0.0, Y_BACK - back_t * 0.5, door_h - dj_t * 0.5, (door_hx - dj_t) * 2.0, back_t + 0.004, dj_t, mat_trim_white))
+    # Tall Georgian plinth blocks, fluted casings, corner rosettes & pediment header on BOTH room-side and hallway-side!
     dc_w = 0.104
     dc_d = 0.040
-    for sgn_d, tag in [(-1.0, "L"), (1.0, "R")]:
-        cx_d = sgn_d * (door_hx + dc_w * 0.5 - 0.002)
-        static_arch.append(make_box(f"DoorPlinth_{tag}", cx_d, y_dtrim + 0.023, 0.098, dc_w + 0.006, 0.046, 0.196, mat_trim_white, bevel=0.004))
-        static_arch.append(make_fluted_casing(f"DoorCasingFluted_{tag}", cx_d, y_dtrim, 0.195, door_h - 0.002, dc_w, dc_d, mat_trim_white, normal_sign=1.0))
-        static_arch.append(make_rosette_corner_block(f"DoorRosette_{tag}", cx_d, y_dtrim + 0.003, door_h + 0.056, 0.114, 0.046, mat_trim_white, normal_sign=1.0))
-
-    # Stepped Classical Architrave & Crown Pediment Header across the top of the door!
     door_hdr_prof = [
         (0.000, door_h + 0.001),
         (0.040, door_h + 0.001),
@@ -1333,15 +1327,21 @@ def build_room():
         (0.076, door_h + 0.134),
         (0.000, door_h + 0.134),
     ]
-    static_arch.append(make_profile_molding("DoorPedimentHeader", (-door_hx + 0.002, y_dtrim), (door_hx - 0.002, y_dtrim), door_hdr_prof, (0, 1), mat_trim_white))
     door_cap_prof = [
-        (0.000, door_h + 0.114),
+        (0.002, door_h + 0.114),
         (0.056, door_h + 0.114),
         (0.076, door_h + 0.130),
         (0.082, door_h + 0.144),
-        (0.000, door_h + 0.144),
+        (0.002, door_h + 0.144),
     ]
-    static_arch.append(make_profile_molding("DoorPedimentCap", (-door_hx - 0.138, y_dtrim), (door_hx + 0.138, y_dtrim), door_cap_prof, (0, 1), mat_trim_white))
+    for side_suffix, y_base, n_sgn in (("", y_dtrim, 1.0), ("_Out", y_dtrim_out, -1.0)):
+        for sgn_d, tag in [(-1.0, "L"), (1.0, "R")]:
+            cx_d = sgn_d * (door_hx + dc_w * 0.5 - 0.002)
+            static_arch.append(make_box(f"DoorPlinth{side_suffix}_{tag}", cx_d, y_base + n_sgn * 0.023, 0.098, dc_w + 0.006, 0.046, 0.196, mat_trim_white, bevel=0.004))
+            static_arch.append(make_fluted_casing(f"DoorCasingFluted{side_suffix}_{tag}", cx_d, y_base, 0.198, door_h - 0.002, dc_w, dc_d, mat_trim_white, normal_sign=n_sgn))
+            static_arch.append(make_rosette_corner_block(f"DoorRosette{side_suffix}_{tag}", cx_d, y_base + n_sgn * 0.003, door_h + 0.056, 0.114, 0.046, mat_trim_white, normal_sign=n_sgn))
+        static_arch.append(make_profile_molding(f"DoorPedimentHeader{side_suffix}", (-door_hx + 0.002, y_base), (door_hx - 0.002, y_base), door_hdr_prof, (0, n_sgn), mat_trim_white))
+        static_arch.append(make_profile_molding(f"DoorPedimentCap{side_suffix}", (-door_hx - 0.138, y_base), (door_hx + 0.138, y_base), door_cap_prof, (0, n_sgn), mat_trim_white))
 
     # Side walls bolection wainscot panels
     for idx_s, py in enumerate([-1.85, -0.95, -0.05, 0.85, 1.65]):
@@ -1441,6 +1441,7 @@ def build_room():
             ("BakeSconceR", 'POINT', (1.71, 2.02, 1.96), 48.0, (1.0, 0.74, 0.42), 0.18),
             ("BakeSideboard", 'POINT', (2.42, 0.82, 1.15), 40.0, (1.0, 0.76, 0.44), 0.22),
             ("BakeMoon", 'AREA', (0.0, 2.85, 1.75), 55.0, (0.50, 0.68, 1.0), 1.6),
+            ("BakeHallwayWarm", 'POINT', (0.0, -3.55, 1.95), 90.0, (1.0, 0.84, 0.62), 0.55),
         ],
     )
 
