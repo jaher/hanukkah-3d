@@ -56,9 +56,16 @@ export class VelvetCurtainPanel {
     // Interactive state: false = tied back (open), true = drawn closed across window
     this.isClosed = false;
     this.drawBlend = 0.0; // 0 = gathered at side, 1 = extended across window
-    this.tieBlend = 1.0;  // 1 = tied & cinched at side, 0 = untied & hanging at outer hook
+    this.tieBlend = 1.0;  // 1 = tied & cinched at side, 0 = unwrapped back to outer brass hook
+    this.tieVel = 0.0;    // smooth physical unwrap/wrap velocity (accelerates from rest — never constant linear!)
     this.prevDrawBlend = 0.0;
     this.prevTieBlend = 1.0;
+    // Physical hanging-cord dynamics once untied from around the curtain (Newtonian gravity + air drag + taut bounce + pendulum!)
+    this.hangDrop = 0.0;     // 0 = up at brass hook saddle, 1 = hanging full 18 cm below hook
+    this.hangDropVel = 0.0;
+    this.hangSwing = 0.0;    // pendulum angle (rad) of the hanging cord & weighted tassels
+    this.hangSwingVel = 0.0;
+    this.dropImpulseFired = false;
     this.rippleImpulse = 0.0;
     this.phaseSeed = side < 0 ? 0.0 : 2.35;
 
@@ -295,6 +302,7 @@ export class VelvetCurtainPanel {
   /** Toggle between tied-back (open) and closed across window. */
   toggle() {
     this.isClosed = !this.isClosed;
+    this.tieVel = 0.0; // always accelerate smoothly from rest!
     this.rippleImpulse = 1.0;
     const dirX = this.isClosed ? -this.side : this.side;
     for (let j = 0; j < this.rows; j++) {
@@ -315,6 +323,12 @@ export class VelvetCurtainPanel {
     if (instant) {
       this.drawBlend = this.isClosed ? 1.0 : 0.0;
       this.tieBlend = this.isClosed ? 0.0 : 1.0;
+      this.tieVel = 0.0;
+      this.hangDrop = this.isClosed ? 1.0 : 0.0;
+      this.hangDropVel = 0.0;
+      this.hangSwing = 0.0;
+      this.hangSwingVel = 0.0;
+      this.dropImpulseFired = this.isClosed;
       this.prevDrawBlend = this.drawBlend;
       this.prevTieBlend = this.tieBlend;
       this.vel.fill(0);
@@ -504,30 +518,34 @@ export class VelvetCurtainPanel {
       colEnvFrontZ[i] = localMax;
     }
 
+    // Natural gravity sag when the front cord loosens off the brass hook (0 when tautly hooked, up to 3.8 cm catenary droop while unwrapping!)
+    const looseSag = (1.0 - smoothstep(0.88, 1.0, wrapFrac)) * smoothstep(0.10, 0.45, wrapFrac);
+
     // Sample a point along the non-intersecting physical wrap path u in [0, 1] anchored at the metal wall hook:
     //  - Zone 1 (0.00..0.38): leaves metal hook saddle -> tucks behind curtain -> behind clearInnerOut
-    //  - Zone 2 (0.38..0.54): curves snugly AROUND the open inner edge right at row jTie
-    //  - Zone 3 (0.54..0.90): sweeps snugly across the FRONT of the gathered folds (clearInnerOut -> clearOuterOut)
+    //  - Zone 2 (0.38..0.54): curves snugly AROUND the open inner edge right at waist height
+    //  - Zone 3 (0.54..0.90): sweeps snugly across the FRONT of the gathered folds with natural gravity catenary sag
     //  - Zone 4 (0.90..1.00): clears past outer edge and hooks cleanly back onto the metal wall hook saddle!
     const sampleWrapPath = (u) => {
       if (u <= 0.38) {
         // Zone 1: metal hook saddle -> backward while strictly outside outerOut -> strictly behind curtain to clearInnerOut
         const f = u / 0.38;
-        const backDip = smoothstep(0.0, 0.16, f);
-        const moveF = smoothstep(0.16, 0.90, f);
+        const backDip = smoothstep(0.0, 0.14, f);
+        // Linear arc-length parameterization behind curtain so knot moves at uniform, natural speed (zero burst!)
+        const moveF = Math.max(0.0, Math.min(1.0, (f - 0.14) / 0.78));
         const out = hookOut + (clearInnerOut - hookOut) * moveF;
-        const y = this.hookPos.y + (this.yTie - this.hookPos.y) * moveF;
+        const y = this.hookPos.y + ((this.yTie - 0.014 * looseSag) - this.hookPos.y) * moveF;
         const z = this.hookPos.z + (behindZ - this.hookPos.z) * backDip;
         return new THREE.Vector3(s * out, y, z);
       }
       if (u <= 0.54) {
-        // Zone 2: curves snugly AROUND the open inner edge right at row jTie (zero floating loop!)
+        // Zone 2: curves snugly AROUND the open inner edge (zero floating loop when tied!)
         const f = (u - 0.38) / 0.16;
         const theta = f * Math.PI;
         const midZ = 0.5 * (behindZ + frontClearZ);
         const halfDepth = 0.5 * (frontClearZ - behindZ);
         const out = clearInnerOut - (0.002 + 0.010 * swingFactor) * Math.sin(theta);
-        const y = this.yTie - 0.002 * Math.sin(theta);
+        const y = (this.yTie - 0.014 * looseSag) - (0.002 + 0.008 * looseSag) * Math.sin(theta);
         const z = midZ - halfDepth * Math.cos(theta);
         return new THREE.Vector3(s * out, y, z);
       }
@@ -541,13 +559,16 @@ export class VelvetCurtainPanel {
         const sampledOut = colOut[c0] + (colOut[c1] - colOut[c0]) * frac;
         const sampledEnvZ = colEnvFrontZ[c0] + (colEnvFrontZ[c1] - colEnvFrontZ[c0]) * frac;
 
-        const innerBlend = 1.0 - smoothstep(0.0, 0.14, f);
+        const innerBlend = 1.0 - smoothstep(0.0, 0.28, f);
         const outerBlend = smoothstep(0.84, 1.0, f);
         const out = sampledOut + (clearInnerOut - sampledOut) * innerBlend + (clearOuterOut - sampledOut) * outerBlend;
 
         const localFrontZ = sampledEnvZ + r + 0.006;
         const z = Math.max(localFrontZ, frontClearZ - 0.004 * (1.0 - innerBlend));
-        const y = this.yTie - 0.006 * Math.sin(f * Math.PI);
+        // Graceful gravity droop along the slackening front cord + heavier dip at the unweighted tassel tip!
+        const catenary = (0.006 + 0.032 * looseSag) * Math.sin(f * Math.PI);
+        const tipWeight = 0.022 * looseSag * f;
+        const y = (this.yTie - 0.014 * looseSag) - catenary - tipWeight;
         return new THREE.Vector3(s * out, y, z);
       }
       // Zone 4: strictly OUTSIDE outer curtain edge -> hooks back cleanly onto the metal wall hook saddle!
@@ -555,67 +576,71 @@ export class VelvetCurtainPanel {
       const fe = smoothstep(0.0, 1.0, f);
       const out = clearOuterOut + (hookOut - clearOuterOut) * smoothstep(0.0, 0.72, f);
       const z = frontClearZ + ((this.hookPos.z + 0.008) - frontClearZ) * smoothstep(0.25, 1.0, f);
-      const y = this.yTie + ((this.hookPos.y + 0.004) - this.yTie) * fe;
+      const startY = this.yTie - 0.036 * looseSag;
+      // Subtle upward lift over the brass finial knob as it hooks/unhooks!
+      const hookHop = 0.010 * Math.sin(f * Math.PI) * (1.0 - tiedTightness);
+      const y = startY + ((this.hookPos.y + 0.004) - startY) * fe + hookHop;
       return new THREE.Vector3(s * out, y, z);
     };
 
-    // Subtle breeze sway on the hanging outer tail slack
-    const sway = Math.sin(elapsed * 2.0 + this.phaseSeed) * 0.004 * (1.0 - wrapFrac + 0.3 * this.rippleImpulse);
-    const slackLen = 0.21 * (1.0 - wrapFrac); // hanging drop straight down from metal wall hook when untied
-
-    // Construct the continuous 3D rope curve anchored on the metal wall hook:
+    // Subtle breeze sway + live damped pendulum motion on the hanging loop
+    const breezeSway = Math.sin(elapsed * 2.0 + this.phaseSeed) * 0.003 * (1.0 - wrapFrac + 0.25 * this.rippleImpulse);
     const segs = this.tieSegs;
     const pts = [];
-    const slackFrac = 1.0 - wrapFrac;
 
-    for (let k = 0; k <= segs; k++) {
-      const t = k / segs;
-      if (wrapFrac <= 0.001) {
-        // Fully untied: braided cord hangs neatly in a vertical loop straight down from the metal wall hook saddle!
+    if (wrapFrac <= 0.001) {
+      // Physically falling & swinging hanging loop straight from the antique-brass wall hook saddle!
+      // Starts continuously at dropLen = 0.012 m (right at hookPos — ZERO jump!) and drops smoothly under gravity
+      // to full 0.180 m length with natural pendulum swing!
+      const dropLen = 0.012 + 0.168 * Math.max(0.0, this.hangDrop);
+      const sinSw = Math.sin(this.hangSwing);
+      const cosSw = Math.cos(this.hangSwing);
+      for (let k = 0; k <= segs; k++) {
+        const t = k / segs;
         const ang = t * Math.PI * 2.0;
-        const up = 0.5 - 0.5 * Math.cos(ang); // 0 at bottom knot -> 1 at metal hook saddle -> 0 at bottom knot
-        const spread = Math.sin(ang) * 0.011;
-        const px = this.hookPos.x + spread + sway * (1.0 - up);
-        const py = (this.hookPos.y - 0.180) + 0.180 * up;
-        const pz = (this.hookPos.z + 0.006) + 0.006 * Math.sin(up * Math.PI);
+        const down = 0.5 + 0.5 * Math.cos(ang); // 1 at bottom knot -> 0 at metal hook saddle -> 1 at bottom knot
+        const spread = Math.sin(ang) * (0.005 + 0.007 * Math.min(1.0, this.hangDrop));
+        // Rotate hanging cord smoothly by real pendulum angle around the metal wall hook pivot!
+        const localY = -dropLen * down;
+        const localX = spread + breezeSway * down;
+        const rotX = localX * cosSw - localY * sinSw;
+        const rotY = localX * sinSw + localY * cosSw;
+        const px = this.hookPos.x + rotX;
+        const py = this.hookPos.y + rotY;
+        const pz = this.hookPos.z + 0.005 + 0.006 * Math.sin(down * Math.PI);
         pts.push(new THREE.Vector3(px, py, pz));
-      } else if (t < slackFrac) {
-        // Hanging slack tail dropping straight down from the metal wall hook saddle (strictly outside curtain!)
-        const f = slackFrac > 1e-4 ? t / slackFrac : 1.0; // 0 = hanging tail bottom -> 1 = metal hook saddle
-        const px = this.hookPos.x + sway * (1.0 - f);
-        const py = (this.hookPos.y - slackLen) + slackLen * f;
-        const pz = this.hookPos.z + 0.004 * (1.0 - f);
-        pts.push(new THREE.Vector3(px, py, pz));
-      } else {
-        // Active wrapped rope smoothly following sampleWrapPath from metal hook (u=0) -> moving free end (u=wrapFrac)!
-        const f = wrapFrac > 1e-4 ? (t - slackFrac) / wrapFrac : 1.0;
-        const u = Math.max(0.0, Math.min(1.0, f * wrapFrac));
+      }
+    } else {
+      // Continuous single braided cord anchored at End A (brass hook saddle, u = 0) and wrapping around the curtain
+      // to End B (the moving knot & weighted twin tassels at u = wrapFrac) — zero stiff vertical stick!
+      for (let k = 0; k <= segs; k++) {
+        const u = (k / segs) * wrapFrac;
         pts.push(sampleWrapPath(u));
       }
     }
 
-    // Place sculpted gold knot & twin tassels right on the moving free end of the rope:
-    //  - When tied (wrapFrac = 1.0): hangs directly off the antique-brass metal wall hook!
-    //  - When untied (wrapFrac = 0.0): hangs gracefully at the bottom of the loop dangling from the brass hook!
-    const endPt = pts[segs].clone();
+    // Place sculpted gold knot & twin tassels smoothly right on the moving free end of the rope (ZERO discontinuity!):
+    const endPt = pts[wrapFrac <= 0.001 ? 0 : segs].clone();
+    const backWeight = 1.0 - smoothstep(0.32, 0.42, wrapFrac);
+    const turnWeight = smoothstep(0.34, 0.44, wrapFrac) * (1.0 - smoothstep(0.50, 0.58, wrapFrac));
+    const frontWeight = smoothstep(0.50, 0.60, wrapFrac);
     if (wrapFrac <= 0.001) {
-      endPt.set(this.hookPos.x + sway, this.hookPos.y - 0.180, this.hookPos.z + 0.010);
-    } else if (wrapFrac < 0.38) {
-      endPt.z = Math.min(endPt.z, minBackZ - 0.026);
-    } else if (wrapFrac < 0.54) {
-      endPt.x = s * Math.min(endPt.x * s, innerOut - 0.028);
-    } else if (wrapFrac < 0.90) {
-      endPt.z += 0.006;
+      endPt.z += 0.004;
     } else {
-      // Settling cleanly onto the metal hook saddle just behind the turned brass finial ball!
-      endPt.z += 0.005;
+      endPt.z += -0.008 * backWeight + 0.006 * frontWeight;
+      endPt.x -= s * (0.008 * turnWeight);
     }
     this.knotGroup.position.copy(endPt);
 
-    // Subtle natural pendulum sway on twin tassels
-    const tasselSwing = sway * 14.0 + (this.tieBlend - this.prevTieBlend) * 1.4 * s;
+    // Physical pendulum + inertia sway on the weighted twin tassels!
+    const unwrapVel = (this.tieBlend - this.prevTieBlend);
+    const tasselSwing =
+      breezeSway * 14.0 +
+      this.hangSwing * 0.85 -
+      this.hangSwingVel * 0.06 +
+      unwrapVel * 4.5 * s;
     for (const t of this.tassels) {
-      t.pivot.rotation.z = t.baseFlare + tasselSwing;
+      t.pivot.rotation.z = t.baseFlare + Math.max(-0.52, Math.min(0.52, tasselSwing));
     }
 
     // Rebuild smooth tubular cord geometry using parallel transport frames
@@ -663,25 +688,95 @@ export class VelvetCurtainPanel {
     this.prevDrawBlend = this.drawBlend;
     this.prevTieBlend = this.tieBlend;
 
-    // Strict two-stage physical choreography so the rope NEVER passes through moving or stationary fabric:
-    //  Closing: rope unwraps completely around the open inner edge back to the outer wall hook FIRST (tieBlend === 0)
-    //           -> ONLY THEN do the rings glide to center to close the curtain!
-    //  Opening: rings gather velvet ALL the way back to the side FIRST (drawBlend === 0 AND cloth arrived near xInnerOpen)
-    //           -> ONLY THEN does the rope feed behind, swing around the open inner edge, and wrap & tie in front!
+    // Strict two-stage physical choreography with realistic gravity drop & cloth-friction pacing:
+    //  Closing:
+    //    1. Rope unhooks gently from brass hook, drapes under gravity across front & around open inner edge,
+    //       and slides smoothly behind the curtain back to the brass hook (~1.4 s — never snaps!)
+    //    2. Released knot & braided loop drop naturally under damped gravity from the brass hook (~0.65 s)
+    //       with a realistic decaying pendulum swing while the curtain rings glide smoothly closed!
+    //  Opening:
+    //    1. Curtain rings gather velvet completely back to the side FIRST (drawBlend === 0 & cloth gathered)
+    //    2. Hanging braided cord lifts gently up to the brass hook (~0.35 s)
+    //    3. Rope feeds smoothly behind, swings around open inner edge, wraps & cinches the front waist,
+    //       and hooks neatly onto the brass wall hook (~1.25 s)!
     const jTie = Math.round(this.tieVt * this.ny);
     const liveInnerX = this.pos[(jTie * this.cols + this.nx) * 3];
     const clothGathered = Math.abs(liveInnerX - this.xInnerOpen) < 0.10;
 
     if (this.isClosed) {
-      this.tieBlend = Math.max(0.0, this.tieBlend - step * 1.45);
-      if (this.tieBlend <= 0.001) {
-        this.drawBlend = Math.min(1.0, this.drawBlend + step * 0.92);
+      if (this.tieBlend > 0.001) {
+        // Smooth physical unwrap accelerating from rest (tieVel = 0) with velvet-friction drag!
+        // Gentle release off brass finial -> builds natural weighted momentum -> smooth glide behind curtain (~1.4 s)
+        const pullForce = this.tieBlend > 0.88 ? -1.45 : -2.35;
+        const clothDrag = 3.15 * this.tieVel;
+        this.tieVel += (pullForce - clothDrag) * step;
+        this.tieBlend = Math.max(0.0, this.tieBlend + this.tieVel * step);
+        this.hangDrop = 0.0;
+        this.hangDropVel = 0.0;
+        this.dropImpulseFired = false;
+      } else {
+        this.tieBlend = 0.0;
+        this.tieVel = 0.0;
+        // Release impulse: starts from rest vertically (hangDropVel = 0) with natural side pendulum swing!
+        if (!this.dropImpulseFired) {
+          this.dropImpulseFired = true;
+          this.hangDrop = 0.0;
+          this.hangDropVel = 0.0; // genuine acceleration from rest!
+          this.hangSwing = -this.side * 0.15;
+          this.hangSwingVel = this.side * 1.15;
+        }
+        // True Newtonian gravity fall from rest + viscous & quadratic air drag + soft taut-cord catch bounce!
+        // Sub-stepped (4x) for crisp, stable taut-cord elasticity:
+        const ropeSub = 4;
+        const rh = step / ropeSub;
+        for (let k = 0; k < ropeSub; k++) {
+          let ay;
+          if (this.hangDrop < 1.0) {
+            // Free fall under gravity (accelerating smoothly from rest) moderated by cord-on-hook & air drag!
+            const gNorm = 8.2;
+            const airDrag = 1.10 * this.hangDropVel + 0.35 * this.hangDropVel * Math.abs(this.hangDropVel);
+            ay = gNorm - airDrag;
+          } else {
+            // Braided cord pulls taut at full 18 cm extension -> realistic ~8% soft braided-cord catch & gentle settle!
+            ay = -185.0 * (this.hangDrop - 1.0) - 13.5 * this.hangDropVel;
+          }
+          this.hangDropVel += ay * rh;
+          this.hangDrop = Math.max(0.0, this.hangDrop + this.hangDropVel * rh);
+        }
+        // Begin gliding the curtain rings closed once the rope is well into its gravity fall beside the wall hook!
+        if (this.hangDrop > 0.35) {
+          this.drawBlend = Math.min(1.0, this.drawBlend + step * 0.85);
+        }
       }
     } else {
-      this.drawBlend = Math.max(0.0, this.drawBlend - step * 0.92);
+      this.dropImpulseFired = false;
+      this.drawBlend = Math.max(0.0, this.drawBlend - step * 0.88);
       if (this.drawBlend <= 0.001 && clothGathered) {
-        this.tieBlend = Math.min(1.0, this.tieBlend + step * 1.35);
+        if (this.hangDrop > 0.01) {
+          // Smoothly lift the hanging cord & knot up to the brass hook before feeding behind the curtain
+          this.hangDropVel = Math.max(-2.4, this.hangDropVel - 9.0 * step);
+          this.hangDrop = Math.max(0.0, this.hangDrop + this.hangDropVel * step);
+        } else {
+          this.hangDrop = 0.0;
+          this.hangDropVel = 0.0;
+          // Smooth accelerated re-wrap around the curtain back onto the brass wall hook (~1.25 s)
+          const pushForce = this.tieBlend > 0.88 ? 1.55 : 2.55;
+          const clothDrag = 3.10 * this.tieVel;
+          this.tieVel += (pushForce - clothDrag) * step;
+          this.tieBlend = Math.min(1.0, this.tieBlend + this.tieVel * step);
+        }
       }
+    }
+
+    // Nonlinear gravitational pendulum for the hanging braided cord & weighted tassels: θ'' = -(g/L)*sin(θ) - c*θ'
+    if (this.tieBlend <= 0.001) {
+      const effLenFactor = 0.45 + 0.55 * Math.min(1.0, Math.max(0.1, this.hangDrop));
+      const pendAccel = -(22.0 / effLenFactor) * Math.sin(this.hangSwing) - 2.15 * this.hangSwingVel;
+      this.hangSwingVel += pendAccel * step;
+      this.hangSwing = Math.max(-0.23, Math.min(0.23, this.hangSwing + this.hangSwingVel * step));
+    } else {
+      this.hangSwing *= Math.exp(-step * 8.0);
+      this.hangSwingVel *= Math.exp(-step * 8.0);
     }
 
     this.rippleImpulse = Math.max(0.0, this.rippleImpulse - step * 0.7);
