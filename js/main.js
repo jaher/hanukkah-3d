@@ -11,18 +11,18 @@
 
 import * as THREE from 'three';
 import { OrbitControls } from 'three/addons/controls/OrbitControls.js';
-import { GatedAssetLoader } from './asset-loader.js?v=20261129-6';
-import { computeHanukkahNight, getHanukkahSchedule, isShabbatForSelection, resolveHanukkahSeasonYear } from './hanukkah-calendar.js?v=20261129-6';
-import { CandleFlameRig } from './flames.js?v=20261129-6';
-import { createWinterNightExterior } from './winter-window.js?v=20261129-6';
-import { HanukkahMusicPlayer } from './hanukkah-music.js?v=20261129-6';
-import { RoomSoundEffects } from './sfx.js?v=20261129-6';
-import { GeltCoinPhysics } from './coin-physics.js?v=20261129-6';
-import { ChallahClothCover } from './phys-cloth.js?v=20261129-6';
-import { VelvetCurtainPanel } from './curtain-cloth.js?v=20261129-6';
-import { MatchStrikeEffect } from './match-strike.js?v=20261129-6';
+import { GatedAssetLoader } from './asset-loader.js?v=20261129-7';
+import { computeHanukkahNight, getHanukkahSchedule, isShabbatForSelection, resolveHanukkahSeasonYear } from './hanukkah-calendar.js?v=20261129-7';
+import { CandleFlameRig } from './flames.js?v=20261129-7';
+import { createWinterNightExterior } from './winter-window.js?v=20261129-7';
+import { HanukkahMusicPlayer } from './hanukkah-music.js?v=20261129-7';
+import { RoomSoundEffects } from './sfx.js?v=20261129-7';
+import { GeltCoinPhysics } from './coin-physics.js?v=20261129-7';
+import { ChallahClothCover } from './phys-cloth.js?v=20261129-7';
+import { VelvetCurtainPanel } from './curtain-cloth.js?v=20261129-7';
+import { MatchStrikeEffect } from './match-strike.js?v=20261129-7';
 
-const ASSET_VERSION = '20261129-6';
+const ASSET_VERSION = '20261129-7';
 const vUrl = (path) => `${path}?v=${ASSET_VERSION}`;
 
 // Exact world heights matching Blender exports (1 unit = 1 meter)
@@ -144,9 +144,39 @@ const CAMERA_PRESETS = {
   },
   window: {
     pos: new THREE.Vector3(-0.24, 1.24, 0.86),
-    target: new THREE.Vector3(0.0, 1.44, -1.95),
+    target: new THREE.Vector3(-0.04, 1.40, -1.44),
   },
 };
+
+// Interior camera containment bounds derived directly from build_room_table.py:
+// Walls at X = ±2.80 m, front window wall at Z = -2.20 m (curtains/sconces to Z = -1.96 m),
+// rear wall at Z = +2.60 m, floor Y = 0.00 m, ceiling Y = 2.90 m (crown molding to Y = 2.72 m).
+// Margins (~24–36 cm) keep the camera's near-clip frustum (near = 0.08) strictly inside the room.
+const ROOM_CAM_BOUNDS = {
+  minX: -2.50,
+  maxX: 2.50,
+  minY: 0.22,
+  maxY: 2.60,
+  minZ: -1.84,
+  maxZ: 2.36,
+};
+
+// Orbit target bounds inset >= 0.38 m (> controls.minDistance = 0.36 m) from all walls and
+// outside the right-wall sideboard so every viewing ray has a clean positive interior distance.
+const ROOM_TARGET_BOUNDS = {
+  minX: -2.12,
+  maxX: 2.00,
+  minY: 0.30,
+  maxY: 2.22,
+  minZ: -1.46,
+  maxZ: 1.98,
+};
+
+// Solid wall-side furniture clearance AABBs (right-wall walnut sideboard + designer lamp)
+const ROOM_CAM_OBSTACLES = [
+  { minX: 2.10, maxX: 2.85, minY: -0.05, maxY: 0.94, minZ: -1.32, maxZ: 0.48 },
+  { minX: 2.18, maxX: 2.85, minY: 0.80, maxY: 1.48, minZ: -1.18, maxZ: -0.58 },
+];
 
 // Axial spin angle (radians) that puts each Hebrew letter facing straight UP
 // when the dreidel topples sideways (+X tilt ~ 82.5 deg) onto the table!
@@ -255,8 +285,14 @@ class HanukkahApp {
     this.lights = {};
     this.windowStar = null;
 
-    // Camera transition state
+    // Camera transition & room-containment auto-zoom state
     this.camLerp = null;
+    this.userDesiredDist = CAMERA_PRESETS.overview.pos.distanceTo(CAMERA_PRESETS.overview.target);
+    this.lastAppliedDist = this.userDesiredDist;
+    this._camOffset = new THREE.Vector3();
+    this._camDir = new THREE.Vector3();
+    this._camClampedTarget = new THREE.Vector3();
+    this._camTargetDelta = new THREE.Vector3();
 
     // Interactive playable dreidels scattered across the table (2-node gyroscopic rig: pivot + spinNode)
     this.primaryDreidel = null;
@@ -496,16 +532,17 @@ class HanukkahApp {
     this.controls.enableDamping = true;
     this.controls.dampingFactor = 0.065;
     this.controls.minDistance = 0.36;
-    this.controls.maxDistance = 2.65;
+    this.controls.maxDistance = 3.20;
     this.controls.maxPolarAngle = Math.PI * 0.54;
     this.controls.minPolarAngle = 0.22;
-    this.controls.minAzimuthAngle = -Math.PI * 0.44;
-    this.controls.maxAzimuthAngle = Math.PI * 0.44;
+    this.controls.minAzimuthAngle = -Infinity;
+    this.controls.maxAzimuthAngle = Infinity;
     this.controls.panSpeed = 0.55;
     this.controls.addEventListener('start', () => {
       this.camLerp = null; // user takes over smoothly
     });
     this.controls.update();
+    this.enforceCameraInsideRoom(0, true);
 
     // 4. Room Shell + Cycles GI/AO Lightmap (explicitly bound to UV channel 1 = TEXCOORD_1!) + Live Interactive Velvet Curtains
     if (assets.textures.room_lightmap) {
@@ -1423,6 +1460,7 @@ class HanukkahApp {
       this.camera.position.copy(preset.pos);
       this.controls.target.copy(preset.target);
       this.controls.update();
+      this.enforceCameraInsideRoom(0, true);
       return;
     }
 
@@ -1434,6 +1472,156 @@ class HanukkahApp {
       t: 0,
       duration: 1.05,
     };
+  }
+
+  /**
+   * Compute the maximum safe distance along ray `target + t * dir` before exiting the room
+   * shell or intersecting solid wall-side furniture (sideboard / lamp).
+   */
+  computeMaxRoomDistance(target, dir) {
+    let tMax = Infinity;
+    const eps = 1e-6;
+
+    if (dir.x > eps) tMax = Math.min(tMax, (ROOM_CAM_BOUNDS.maxX - target.x) / dir.x);
+    else if (dir.x < -eps) tMax = Math.min(tMax, (ROOM_CAM_BOUNDS.minX - target.x) / dir.x);
+
+    if (dir.y > eps) tMax = Math.min(tMax, (ROOM_CAM_BOUNDS.maxY - target.y) / dir.y);
+    else if (dir.y < -eps) tMax = Math.min(tMax, (ROOM_CAM_BOUNDS.minY - target.y) / dir.y);
+
+    if (dir.z > eps) tMax = Math.min(tMax, (ROOM_CAM_BOUNDS.maxZ - target.z) / dir.z);
+    else if (dir.z < -eps) tMax = Math.min(tMax, (ROOM_CAM_BOUNDS.minZ - target.z) / dir.z);
+
+    for (let i = 0; i < ROOM_CAM_OBSTACLES.length; i++) {
+      const b = ROOM_CAM_OBSTACLES[i];
+      let tEnter = -Infinity;
+      let tExit = Infinity;
+      let hit = true;
+
+      if (Math.abs(dir.x) < eps) {
+        if (target.x < b.minX || target.x > b.maxX) hit = false;
+      } else {
+        let t1 = (b.minX - target.x) / dir.x;
+        let t2 = (b.maxX - target.x) / dir.x;
+        if (t1 > t2) {
+          const tmp = t1;
+          t1 = t2;
+          t2 = tmp;
+        }
+        tEnter = Math.max(tEnter, t1);
+        tExit = Math.min(tExit, t2);
+      }
+
+      if (hit) {
+        if (Math.abs(dir.y) < eps) {
+          if (target.y < b.minY || target.y > b.maxY) hit = false;
+        } else {
+          let t1 = (b.minY - target.y) / dir.y;
+          let t2 = (b.maxY - target.y) / dir.y;
+          if (t1 > t2) {
+            const tmp = t1;
+            t1 = t2;
+            t2 = tmp;
+          }
+          tEnter = Math.max(tEnter, t1);
+          tExit = Math.min(tExit, t2);
+        }
+      }
+
+      if (hit) {
+        if (Math.abs(dir.z) < eps) {
+          if (target.z < b.minZ || target.z > b.maxZ) hit = false;
+        } else {
+          let t1 = (b.minZ - target.z) / dir.z;
+          let t2 = (b.maxZ - target.z) / dir.z;
+          if (t1 > t2) {
+            const tmp = t1;
+            t1 = t2;
+            t2 = tmp;
+          }
+          tEnter = Math.max(tEnter, t1);
+          tExit = Math.min(tExit, t2);
+        }
+      }
+
+      if (hit && tExit >= Math.max(tEnter, 0) && tEnter > 0) {
+        tMax = Math.min(tMax, tEnter);
+      }
+    }
+
+    return Number.isFinite(tMax) ? Math.max(0.15, tMax) : this.controls.maxDistance;
+  }
+
+  /**
+   * Keep the camera strictly inside the interior room walls & clear of wall-side furniture at all
+   * times: automatically zooms in along the exact viewing ray when rotating near a wall/corner,
+   * and smoothly eases back out toward the user's desired orbit distance in open space.
+   */
+  enforceCameraInsideRoom(dt = 0, instant = false) {
+    if (!this.camera || !this.controls) return;
+
+    // 1. Measure current orbit ray BEFORE clamping target (pan shifts target & camera equally)
+    this._camOffset.subVectors(this.camera.position, this.controls.target);
+    let rawDist = this._camOffset.length();
+    if (rawDist < 1e-5) {
+      this._camOffset.set(0, 0.2, 1.0);
+      rawDist = this._camOffset.length();
+    }
+    this._camDir.copy(this._camOffset).divideScalar(rawDist);
+
+    // 2. Clamp orbit target strictly inside ROOM_TARGET_BOUNDS, shifting camera by the same delta
+    //    so panning stops cleanly at room boundaries without skewing view direction or distance.
+    this._camClampedTarget.set(
+      THREE.MathUtils.clamp(this.controls.target.x, ROOM_TARGET_BOUNDS.minX, ROOM_TARGET_BOUNDS.maxX),
+      THREE.MathUtils.clamp(this.controls.target.y, ROOM_TARGET_BOUNDS.minY, ROOM_TARGET_BOUNDS.maxY),
+      THREE.MathUtils.clamp(this.controls.target.z, ROOM_TARGET_BOUNDS.minZ, ROOM_TARGET_BOUNDS.maxZ)
+    );
+    this._camTargetDelta.subVectors(this._camClampedTarget, this.controls.target);
+    if (this._camTargetDelta.lengthSq() > 1e-10) {
+      this.controls.target.copy(this._camClampedTarget);
+      this.camera.position.add(this._camTargetDelta);
+    }
+
+    // 3. Exact ray-limit against enclosing walls + sideboard/lamp obstacle boxes
+    const minDist = this.controls.minDistance;
+    const maxCtrlDist = this.controls.maxDistance;
+    const maxRoomDist = this.computeMaxRoomDistance(this.controls.target, this._camDir);
+    const allowedMax = Math.min(maxCtrlDist, maxRoomDist);
+
+    // 4. Track user manual zoom intent (scroll/pinch) vs. automatic wall-driven zoom
+    const distDelta = rawDist - this.lastAppliedDist;
+    if (instant || this.camLerp) {
+      this.userDesiredDist = THREE.MathUtils.clamp(rawDist, minDist, maxCtrlDist);
+    } else if (distDelta < -1e-4) {
+      this.userDesiredDist = THREE.MathUtils.clamp(rawDist, minDist, maxCtrlDist);
+    } else if (distDelta > 1e-4) {
+      const wasPinned = this.lastAppliedDist < this.userDesiredDist - 2e-3;
+      const candidate = wasPinned ? this.userDesiredDist + distDelta : rawDist;
+      this.userDesiredDist = THREE.MathUtils.clamp(candidate, minDist, maxCtrlDist);
+    }
+
+    // 5. Auto-zoom IN immediately to stay inside the room (0-frame clipping),
+    //    and smoothly ease back OUT toward userDesiredDist as open space opens up behind the camera.
+    const goalDist = Math.min(this.userDesiredDist, allowedMax);
+    let nextDist = rawDist;
+    if (rawDist > allowedMax) {
+      nextDist = allowedMax;
+    } else if (instant || this.camLerp) {
+      nextDist = goalDist;
+    } else if (rawDist < goalDist) {
+      const alpha = 1.0 - Math.exp(-Math.max(dt, 0.001) * 6.5);
+      nextDist = rawDist + (goalDist - rawDist) * alpha;
+      if (Math.abs(goalDist - nextDist) < 1e-4) nextDist = goalDist;
+      nextDist = Math.min(nextDist, allowedMax);
+    }
+
+    // 6. Position camera strictly along the viewing ray + final hard interior bounds safety clamp
+    this.camera.position.copy(this.controls.target).addScaledVector(this._camDir, nextDist);
+    this.camera.position.x = THREE.MathUtils.clamp(this.camera.position.x, ROOM_CAM_BOUNDS.minX, ROOM_CAM_BOUNDS.maxX);
+    this.camera.position.y = THREE.MathUtils.clamp(this.camera.position.y, ROOM_CAM_BOUNDS.minY, ROOM_CAM_BOUNDS.maxY);
+    this.camera.position.z = THREE.MathUtils.clamp(this.camera.position.z, ROOM_CAM_BOUNDS.minZ, ROOM_CAM_BOUNDS.maxZ);
+    this.camera.lookAt(this.controls.target);
+
+    this.lastAppliedDist = this.camera.position.distanceTo(this.controls.target);
   }
 
   registerInteractive(rootObj, type, data = {}) {
@@ -2402,6 +2590,7 @@ class HanukkahApp {
     }
 
     this.controls.update();
+    this.enforceCameraInsideRoom(dt);
     this.renderer.render(this.scene, this.camera);
   }
 }
