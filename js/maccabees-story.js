@@ -90,6 +90,7 @@ export class MaccabeesStoryBook {
       backdrop: document.getElementById('story-modal'),
       folio: document.getElementById('story-folio'),
       spread: document.getElementById('story-spread'),
+      pageRight: document.querySelector('#story-spread .story-page-right'),
       artImg: document.getElementById('story-art-img'),
       artGlow: document.getElementById('story-art-glow'),
       artCanvas: document.getElementById('story-embers'),
@@ -114,6 +115,8 @@ export class MaccabeesStoryBook {
     this.lastEmberTime = 0;
 
     this.preloaded = false;
+    this.imageCache = new Map();
+    this._turnSeq = 0;
     this._bindEvents();
     this._buildPips();
   }
@@ -126,9 +129,28 @@ export class MaccabeesStoryBook {
     if (this.preloaded) return;
     this.preloaded = true;
     for (const s of HANUKKAH_STORY_SCENES) {
-      const img = new Image();
-      img.src = this._imgUrl(s.image);
+      this._ensureImageDecoded(s.image);
     }
+  }
+
+  _ensureImageDecoded(relPath) {
+    const url = this._imgUrl(relPath);
+    let entry = this.imageCache.get(url);
+    if (!entry) {
+      const img = new Image();
+      img.decoding = 'async';
+      img.src = url;
+      const ready =
+        typeof img.decode === 'function'
+          ? img.decode().catch(() => {})
+          : new Promise((res) => {
+              if (img.complete) return res();
+              img.onload = img.onerror = () => res();
+            });
+      entry = { img, url, ready };
+      this.imageCache.set(url, entry);
+    }
+    return entry.ready;
   }
 
   _buildPips() {
@@ -252,6 +274,12 @@ export class MaccabeesStoryBook {
   open(startIndex = 0) {
     if (!this.el.backdrop) return;
     this.preloadImages();
+    this._turnSeq++;
+    if (this._turnOutTimer) { clearTimeout(this._turnOutTimer); this._turnOutTimer = null; }
+    if (this._turnInTimer) { clearTimeout(this._turnInTimer); this._turnInTimer = null; }
+    this.isTransitioning = false;
+    this.el.artImg?.classList.remove('content-swapping');
+    this.el.pageRight?.classList.remove('content-swapping-next', 'content-swapping-prev');
     this.isOpen = true;
     this.currentIndex = Math.max(0, Math.min(HANUKKAH_STORY_SCENES.length - 1, startIndex));
     this.stopAutoPlay();
@@ -273,6 +301,12 @@ export class MaccabeesStoryBook {
 
   close() {
     if (!this.isOpen || !this.el.backdrop) return;
+    this._turnSeq++;
+    if (this._turnOutTimer) { clearTimeout(this._turnOutTimer); this._turnOutTimer = null; }
+    if (this._turnInTimer) { clearTimeout(this._turnInTimer); this._turnInTimer = null; }
+    this.isTransitioning = false;
+    this.el.artImg?.classList.remove('content-swapping');
+    this.el.pageRight?.classList.remove('content-swapping-next', 'content-swapping-prev');
     this.isOpen = false;
     this.stopAutoPlay();
     this._stopEmbers();
@@ -313,25 +347,67 @@ export class MaccabeesStoryBook {
       this._turnInTimer = null;
     }
 
+    const seq = ++this._turnSeq;
+    const nextScene = HANUKKAH_STORY_SCENES[target];
+    const readyPromise = nextScene ? this._ensureImageDecoded(nextScene.image) : Promise.resolve();
+    const fadeCls = dir >= 0 ? 'content-swapping-next' : 'content-swapping-prev';
+
     this.isTransitioning = true;
-    const cls = dir >= 0 ? 'turning-next' : 'turning-prev';
-    this.el.spread?.classList.remove('turning-next', 'turning-prev', 'turning-in');
-    this.el.spread?.classList.add(cls);
+    // Fade ONLY the inner painting & text nodes — outer folio, leather frame, parchment spread & gutter stay dead still!
+    this.el.artImg?.classList.add('content-swapping');
+    this.el.pageRight?.classList.remove('content-swapping-next', 'content-swapping-prev');
+    this.el.pageRight?.classList.add(fadeCls);
     this.sfx?.playClothRustle?.();
 
-    this._turnOutTimer = window.setTimeout(() => {
-      this._turnOutTimer = null;
+    // Update pips & nav state immediately so navigation feels instant while inner content crossfades
+    this._syncControlsOnly(target);
+
+    const fadeDelay = new Promise((res) => {
+      this._turnOutTimer = window.setTimeout(() => {
+        this._turnOutTimer = null;
+        res();
+      }, 150);
+    });
+
+    Promise.all([fadeDelay, readyPromise]).then(() => {
+      if (seq !== this._turnSeq || !this.isOpen) return;
       this.currentIndex = target;
       this._renderScene(target, dir, false);
-      this.el.spread?.classList.remove('turning-next', 'turning-prev');
-      this.el.spread?.classList.add('turning-in');
 
-      this._turnInTimer = window.setTimeout(() => {
-        this._turnInTimer = null;
-        this.el.spread?.classList.remove('turning-in');
-        this.isTransitioning = false;
-      }, 240);
-    }, 180);
+      requestAnimationFrame(() => {
+        if (seq !== this._turnSeq) return;
+        this.el.artImg?.classList.remove('content-swapping');
+        this.el.pageRight?.classList.remove('content-swapping-next', 'content-swapping-prev');
+        this._turnInTimer = window.setTimeout(() => {
+          this._turnInTimer = null;
+          if (seq === this._turnSeq) {
+            this.isTransitioning = false;
+          }
+        }, 170);
+      });
+    });
+  }
+
+  _syncControlsOnly(idx) {
+    if (this.el.btnPrev) {
+      this.el.btnPrev.disabled = idx === 0;
+    }
+    if (this.el.btnNext) {
+      if (idx === HANUKKAH_STORY_SCENES.length - 1) {
+        this.el.btnNext.innerHTML = 'Return to Room <span aria-hidden="true">✦</span>';
+        this.el.btnNext.classList.add('finish');
+      } else {
+        this.el.btnNext.innerHTML = 'Next Scene <span aria-hidden="true">→</span>';
+        this.el.btnNext.classList.remove('finish');
+      }
+    }
+    if (this.pipButtons) {
+      this.pipButtons.forEach((b, i) => {
+        b.classList.toggle('active', i === idx);
+        b.classList.toggle('visited', i < idx);
+        b.setAttribute('aria-current', i === idx ? 'step' : 'false');
+      });
+    }
   }
 
   toggleAutoPlay() {
@@ -380,12 +456,18 @@ export class MaccabeesStoryBook {
     if (!s) return;
 
     if (this.el.artImg) {
-      this.el.artImg.src = this._imgUrl(s.image);
+      const nextUrl = this._imgUrl(s.image);
+      if (this.el.artImg.getAttribute('src') !== nextUrl) {
+        this.el.artImg.src = nextUrl;
+      }
       this.el.artImg.alt = `${s.title} — illuminated illustration`;
-      // Restart subtle Ken Burns living-painting motion cleanly
+      // Restart subtle Ken Burns motion cleanly on next frame without forcing synchronous layout reflow!
       this.el.artImg.classList.remove('ken-burns');
-      void this.el.artImg.offsetWidth;
-      this.el.artImg.classList.add('ken-burns');
+      requestAnimationFrame(() => {
+        if (this.isOpen && this.currentIndex === idx) {
+          this.el.artImg?.classList.add('ken-burns');
+        }
+      });
     }
 
     if (this.el.artGlow) {
@@ -400,34 +482,37 @@ export class MaccabeesStoryBook {
     if (this.el.source) this.el.source.textContent = `— ${s.source}`;
     if (this.el.pageNum) this.el.pageNum.textContent = `Folio ${idx + 1} of ${HANUKKAH_STORY_SCENES.length}`;
 
-    if (this.el.btnPrev) {
-      this.el.btnPrev.disabled = idx === 0;
-    }
-    if (this.el.btnNext) {
-      if (idx === HANUKKAH_STORY_SCENES.length - 1) {
-        this.el.btnNext.innerHTML = 'Return to Room <span aria-hidden="true">✦</span>';
-        this.el.btnNext.classList.add('finish');
-      } else {
-        this.el.btnNext.innerHTML = 'Next Scene <span aria-hidden="true">→</span>';
-        this.el.btnNext.classList.remove('finish');
-      }
-    }
+    this._syncControlsOnly(idx);
 
-    if (this.pipButtons) {
-      this.pipButtons.forEach((b, i) => {
-        b.classList.toggle('active', i === idx);
-        b.classList.toggle('visited', i < idx);
-        b.setAttribute('aria-current', i === idx ? 'step' : 'false');
-      });
+    if (immediate || this.embers.length === 0) {
+      this._seedEmbers(s.emberCount);
+    } else {
+      this._adjustEmbers(s.emberCount);
     }
-
-    this._seedEmbers(s.emberCount);
     if (this.el.spread) {
       this.el.spread.scrollTop = 0;
     }
     requestAnimationFrame(() => this._syncScrollSlider());
     if (!immediate) {
       this.onSceneChange?.(idx, s);
+    }
+  }
+
+  _adjustEmbers(targetCount) {
+    // Keep existing drifting embers alive across page turns (no jarring reset flash!)
+    while (this.embers.length > targetCount) {
+      this.embers.pop();
+    }
+    while (this.embers.length < targetCount) {
+      this.embers.push({
+        x: Math.random(),
+        y: 0.75 + Math.random() * 0.25,
+        r: 1.0 + Math.random() * 2.2,
+        vy: 0.028 + Math.random() * 0.045,
+        vx: (Math.random() - 0.5) * 0.018,
+        phase: Math.random() * Math.PI * 2,
+        alpha: 0.25 + Math.random() * 0.55,
+      });
     }
   }
 

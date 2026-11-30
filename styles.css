@@ -1001,7 +1001,8 @@ button {
 .story-folio {
   position: relative;
   width: min(960px, 94vw);
-  max-height: min(650px, 92dvh);
+  height: min(615px, 90dvh);
+  max-height: 92dvh;
   display: flex;
   flex-direction: column;
   border-radius: 16px;
@@ -1015,7 +1016,7 @@ button {
     inset 0 0 0 4.5px rgba(222, 178, 88, 0.36);
   transform: translateY(18px) scale(0.96);
   transition: transform 0.38s cubic-bezier(0.22, 1, 0.36, 1);
-  perspective: 1400px;
+  contain: layout style;
 }
 
 .story-modal.open .story-folio {
@@ -1023,6 +1024,7 @@ button {
 }
 
 .story-topbar {
+  flex: 0 0 auto;
   display: flex;
   align-items: center;
   justify-content: space-between;
@@ -1103,8 +1105,6 @@ button {
   overscroll-behavior: contain;
   scrollbar-width: none;
   background: linear-gradient(90deg, #efe2c8 0%, #f8f1e2 47%, #dfd0b2 50%, #f8f1e2 53%, #efe2c8 100%);
-  transform-style: preserve-3d;
-  transition: transform 0.22s ease-in-out, opacity 0.22s ease;
 }
 
 .story-spread::-webkit-scrollbar {
@@ -1152,29 +1152,27 @@ button {
   background: linear-gradient(180deg, #ffe08e 0%, #d4982f 100%);
 }
 
-.story-spread.turning-next {
-  transform: rotateY(-8deg) scale(0.985);
-  opacity: 0.38;
+/* Inner-content-only page transition: outer folio, leather frame, parchment spread & gutter stay 100% still! */
+.story-art-img {
+  transition: opacity 0.16s ease;
 }
 
-.story-spread.turning-prev {
-  transform: rotateY(8deg) scale(0.985);
-  opacity: 0.38;
+.story-art-img.content-swapping {
+  opacity: 0;
 }
 
-.story-spread.turning-in {
-  animation: storyPageSettle 0.28s cubic-bezier(0.22, 1, 0.36, 1);
+.story-page-right > * {
+  transition: opacity 0.16s ease, transform 0.18s cubic-bezier(0.22, 1, 0.36, 1);
 }
 
-@keyframes storyPageSettle {
-  from {
-    opacity: 0.45;
-    transform: scale(0.99);
-  }
-  to {
-    opacity: 1;
-    transform: scale(1);
-  }
+.story-page-right.content-swapping-next > * {
+  opacity: 0;
+  transform: translateX(-8px);
+}
+
+.story-page-right.content-swapping-prev > * {
+  opacity: 0;
+  transform: translateX(8px);
 }
 
 .story-gutter {
@@ -1372,6 +1370,7 @@ button {
 }
 
 .story-footer {
+  flex: 0 0 auto;
   display: flex;
   align-items: center;
   justify-content: space-between;
@@ -1425,16 +1424,23 @@ button {
 
 .story-nav-btn,
 .story-auto-btn {
-  padding: 8px 16px;
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  gap: 5px;
+  height: 36px;
+  padding: 0 16px;
   border-radius: 999px;
   border: 1px solid rgba(226, 186, 102, 0.44);
   background: rgba(255, 224, 156, 0.09);
   color: #f5e2b5;
   font-size: 13px;
   font-weight: 600;
+  line-height: 1;
   letter-spacing: 0.02em;
+  white-space: nowrap;
   cursor: pointer;
-  transition: all 0.18s ease;
+  transition: background 0.18s ease, border-color 0.18s ease, color 0.18s ease, opacity 0.18s ease;
 }
 
 .story-nav-btn:hover:not(:disabled),
@@ -1461,7 +1467,8 @@ button {
 }
 
 .story-auto-btn {
-  padding: 7px 12px;
+  height: 32px;
+  padding: 0 12px;
   font-size: 12px;
 }
 
@@ -1484,6 +1491,7 @@ button {
 
   .story-folio {
     width: min(640px, 96vw);
+    height: 92dvh;
     max-height: 94dvh;
     padding: 9px 10px 10px;
   }
@@ -1559,7 +1567,8 @@ button {
   }
 
   .story-nav-btn {
-    padding: 7px 13px;
+    height: 32px;
+    padding: 0 13px;
     font-size: 12.5px;
   }
 
@@ -1577,7 +1586,8 @@ button {
   }
 
   .story-auto-btn {
-    padding: 6px 9px;
+    height: 28px;
+    padding: 0 9px;
     font-size: 11px;
   }
 }
