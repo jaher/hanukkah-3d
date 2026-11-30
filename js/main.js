@@ -11,18 +11,19 @@
 
 import * as THREE from 'three';
 import { OrbitControls } from 'three/addons/controls/OrbitControls.js';
-import { GatedAssetLoader } from './asset-loader.js?v=20261129-15';
-import { computeHanukkahNight, getHanukkahSchedule, isShabbatForSelection, resolveHanukkahSeasonYear } from './hanukkah-calendar.js?v=20261129-15';
-import { CandleFlameRig } from './flames.js?v=20261129-15';
-import { createWinterNightExterior } from './winter-window.js?v=20261129-15';
-import { HanukkahMusicPlayer } from './hanukkah-music.js?v=20261129-15';
-import { RoomSoundEffects } from './sfx.js?v=20261129-15';
-import { GeltCoinPhysics } from './coin-physics.js?v=20261129-15';
-import { ChallahClothCover } from './phys-cloth.js?v=20261129-15';
-import { VelvetCurtainPanel } from './curtain-cloth.js?v=20261129-15';
-import { MatchStrikeEffect } from './match-strike.js?v=20261129-15';
+import { GatedAssetLoader } from './asset-loader.js?v=20261129-16';
+import { computeHanukkahNight, getHanukkahSchedule, isShabbatForSelection, resolveHanukkahSeasonYear } from './hanukkah-calendar.js?v=20261129-16';
+import { CandleFlameRig } from './flames.js?v=20261129-16';
+import { createWinterNightExterior } from './winter-window.js?v=20261129-16';
+import { HanukkahMusicPlayer } from './hanukkah-music.js?v=20261129-16';
+import { RoomSoundEffects } from './sfx.js?v=20261129-16';
+import { GeltCoinPhysics } from './coin-physics.js?v=20261129-16';
+import { ChallahClothCover } from './phys-cloth.js?v=20261129-16';
+import { VelvetCurtainPanel } from './curtain-cloth.js?v=20261129-16';
+import { MatchStrikeEffect } from './match-strike.js?v=20261129-16';
+import { MaccabeesStoryBook } from './maccabees-story.js?v=20261129-16';
 
-const ASSET_VERSION = '20261129-15';
+const ASSET_VERSION = '20261129-16';
 const vUrl = (path) => `${path}?v=${ASSET_VERSION}`;
 
 // Exact world heights matching Blender exports (1 unit = 1 meter)
@@ -291,6 +292,9 @@ class HanukkahApp {
     this.jerusalemSphereCity = null;
     this.jerusalemSphereSpinning = false;
     this.jerusalemSphereSpeed = 0.0;
+    this.maccabeesBookRoot = null;
+    this.maccabeesStory = null;
+    this.preStoryCamState = null;
 
     // Camera transition & room-containment auto-zoom state
     this.camLerp = null;
@@ -1279,7 +1283,24 @@ class HanukkahApp {
     // 9. Photorealistic Dynamic Lighting Rig (Warm Candlelight + Cool Winter Moonlight)
     this.setupLighting();
 
-    // 10. Wire HUD controls, keyboard shortcuts, and URL query parameters (?night=N&cam=preset)
+    // 10. Wire HUD controls, keyboard shortcuts, interactive Maccabees Storybook, and URL query parameters
+    this.maccabeesStory = new MaccabeesStoryBook({
+      version: ASSET_VERSION,
+      sfx: this.sfx,
+      onClose: () => {
+        if (this.preStoryCamState && this.camera && this.controls) {
+          this.camLerp = {
+            startPos: this.camera.position.clone(),
+            endPos: this.preStoryCamState.pos.clone(),
+            startTarget: this.controls.target.clone(),
+            endTarget: this.preStoryCamState.target.clone(),
+            t: 0,
+            duration: 0.85,
+          };
+          this.preStoryCamState = null;
+        }
+      },
+    });
     this.bindHUD();
     this.applyInitialStateFromURL();
 
@@ -2163,13 +2184,7 @@ class HanukkahApp {
         this.toggleJerusalemSphere();
         break;
       case 'maccabees_book':
-        this.sfx.playClothRustle();
-        this.sfx.playChime(587.3);
-        this.showActionToast(
-          '📖',
-          'The Book of the Maccabees (ספר המכבים)',
-          'Chronicle of Judah Maccabee and the Hasmoneans — the victory for religious freedom and the 164 BCE rededication of the Temple in Jerusalem'
-        );
+        this.openMaccabeesStory();
         break;
       case 'curtain':
         if (info.panel) {
@@ -2201,6 +2216,33 @@ class HanukkahApp {
       nextBtn.classList.toggle('hidden', !isPlaying);
       nextBtn.title = `Playing: ${trackTitle} — Next melody`;
     }
+  }
+
+  openMaccabeesStory(startScene = 0) {
+    if (!this.maccabeesStory || this.maccabeesStory.isOpen) return;
+
+    // Remember current interior camera pose so closing the storybook glides gently back
+    if (this.camera && this.controls) {
+      this.preStoryCamState = {
+        pos: this.camera.position.clone(),
+        target: this.controls.target.clone(),
+      };
+      // Smoothly frame the sideboard & Book of the Maccabees while staying strictly inside the room
+      this.camLerp = {
+        startPos: this.camera.position.clone(),
+        endPos: new THREE.Vector3(1.52, 1.24, 0.36),
+        startTarget: this.controls.target.clone(),
+        endTarget: new THREE.Vector3(2.44, 0.90, 0.02),
+        t: 0,
+        duration: 0.85,
+      };
+    }
+
+    // Dismiss any temporary toast so the illuminated folio opens cleanly
+    const toast = document.getElementById('dreidel-toast');
+    if (toast && !this.rebbeSpeechActive) toast.classList.add('hidden');
+
+    this.maccabeesStory.open(startScene);
   }
 
   toggleRebbeSpeech() {
