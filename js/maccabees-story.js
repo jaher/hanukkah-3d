@@ -105,6 +105,8 @@ export class MaccabeesStoryBook {
       btnNext: document.getElementById('story-next'),
       btnAuto: document.getElementById('story-autoplay'),
       btnClose: document.getElementById('story-close'),
+      sliderTrack: document.getElementById('story-slider-track'),
+      sliderThumb: document.getElementById('story-slider-thumb'),
     };
 
     this.embers = [];
@@ -173,6 +175,62 @@ export class MaccabeesStoryBook {
       }
     });
 
+    // Live vertical golden sliding bar synced with #story-spread scrolling (for Fold / phone / compact viewports)
+    this.el.spread?.addEventListener('scroll', () => this._syncScrollSlider(), { passive: true });
+    this.el.artImg?.addEventListener('load', () => this._syncScrollSlider());
+    window.addEventListener('resize', () => {
+      if (this.isOpen) this._syncScrollSlider();
+    });
+
+    if (this.el.sliderTrack && this.el.sliderThumb) {
+      let dragging = false;
+      const scrollFromClientY = (clientY) => {
+        const spread = this.el.spread;
+        const track = this.el.sliderTrack;
+        const thumb = this.el.sliderThumb;
+        if (!spread || !track || !thumb) return;
+        const maxScroll = spread.scrollHeight - spread.clientHeight;
+        if (maxScroll <= 0) return;
+        const rect = track.getBoundingClientRect();
+        const thumbH = thumb.offsetHeight || 36;
+        const usable = Math.max(1, rect.height - thumbH - 4);
+        const rel = Math.max(0, Math.min(1, (clientY - rect.top - thumbH * 0.5 - 2) / usable));
+        spread.scrollTop = rel * maxScroll;
+      };
+
+      this.el.sliderTrack.addEventListener('pointerdown', (e) => {
+        e.preventDefault();
+        e.stopPropagation();
+        dragging = true;
+        this.el.sliderTrack.classList.add('dragging');
+        try {
+          this.el.sliderTrack.setPointerCapture(e.pointerId);
+        } catch {
+          // Ignore synthetic pointer capture error
+        }
+        scrollFromClientY(e.clientY);
+      });
+
+      this.el.sliderTrack.addEventListener('pointermove', (e) => {
+        if (!dragging) return;
+        e.preventDefault();
+        scrollFromClientY(e.clientY);
+      });
+
+      const endDrag = (e) => {
+        if (!dragging) return;
+        dragging = false;
+        this.el.sliderTrack.classList.remove('dragging');
+        try {
+          this.el.sliderTrack.releasePointerCapture(e.pointerId);
+        } catch {
+          // Ignore
+        }
+      };
+      this.el.sliderTrack.addEventListener('pointerup', endDrag);
+      this.el.sliderTrack.addEventListener('pointercancel', endDrag);
+    }
+
     // Keyboard navigation while storybook is open
     window.addEventListener('keydown', (e) => {
       if (!this.isOpen) return;
@@ -200,10 +258,12 @@ export class MaccabeesStoryBook {
     this._renderScene(this.currentIndex, 0, true);
 
     this.el.backdrop.classList.remove('hidden');
-    // Trigger CSS open animation on next frame
+    // Trigger CSS open animation on next frame & measure scroll slider
     requestAnimationFrame(() => {
       this.el.backdrop.classList.add('open');
+      this._syncScrollSlider();
     });
+    window.setTimeout(() => this._syncScrollSlider(), 120);
 
     this.sfx?.playClothRustle?.();
     this.sfx?.playChime?.(587.3);
@@ -242,7 +302,16 @@ export class MaccabeesStoryBook {
 
   goTo(index, dir = 1) {
     const target = Math.max(0, Math.min(HANUKKAH_STORY_SCENES.length - 1, index));
-    if (target === this.currentIndex || this.isTransitioning) return;
+    if (target === this.currentIndex) return;
+
+    if (this._turnOutTimer) {
+      clearTimeout(this._turnOutTimer);
+      this._turnOutTimer = null;
+    }
+    if (this._turnInTimer) {
+      clearTimeout(this._turnInTimer);
+      this._turnInTimer = null;
+    }
 
     this.isTransitioning = true;
     const cls = dir >= 0 ? 'turning-next' : 'turning-prev';
@@ -250,17 +319,19 @@ export class MaccabeesStoryBook {
     this.el.spread?.classList.add(cls);
     this.sfx?.playClothRustle?.();
 
-    window.setTimeout(() => {
+    this._turnOutTimer = window.setTimeout(() => {
+      this._turnOutTimer = null;
       this.currentIndex = target;
       this._renderScene(target, dir, false);
       this.el.spread?.classList.remove('turning-next', 'turning-prev');
       this.el.spread?.classList.add('turning-in');
 
-      window.setTimeout(() => {
+      this._turnInTimer = window.setTimeout(() => {
+        this._turnInTimer = null;
         this.el.spread?.classList.remove('turning-in');
         this.isTransitioning = false;
-      }, 280);
-    }, 210);
+      }, 240);
+    }, 180);
   }
 
   toggleAutoPlay() {
@@ -351,9 +422,36 @@ export class MaccabeesStoryBook {
     }
 
     this._seedEmbers(s.emberCount);
+    if (this.el.spread) {
+      this.el.spread.scrollTop = 0;
+    }
+    requestAnimationFrame(() => this._syncScrollSlider());
     if (!immediate) {
       this.onSceneChange?.(idx, s);
     }
+  }
+
+  _syncScrollSlider() {
+    const spread = this.el.spread;
+    const track = this.el.sliderTrack;
+    const thumb = this.el.sliderThumb;
+    if (!spread || !track || !thumb) return;
+    const scrollH = spread.scrollHeight;
+    const clientH = spread.clientHeight;
+    const maxScroll = scrollH - clientH;
+    if (clientH <= 0 || maxScroll <= 6) {
+      track.classList.add('hidden');
+      return;
+    }
+    track.classList.remove('hidden');
+    const trackH = track.clientHeight || clientH;
+    const ratio = clientH / scrollH;
+    const thumbH = Math.max(36, Math.round(trackH * ratio));
+    const usable = Math.max(1, trackH - thumbH - 4);
+    const pct = Math.max(0, Math.min(1, spread.scrollTop / maxScroll));
+    thumb.style.height = `${thumbH}px`;
+    thumb.style.transform = `translateY(${Math.round(pct * usable)}px)`;
+    track.setAttribute('aria-valuenow', String(Math.round(pct * 100)));
   }
 
   _seedEmbers(count) {
