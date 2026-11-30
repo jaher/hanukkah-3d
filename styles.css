@@ -339,9 +339,9 @@ button {
   opacity: 0.9;
 }
 
-/* Interactive Status / Dreidel Toast */
+/* Interactive Status / Dreidel Toast — click-through so it never blocks 3D objects behind it! */
 .dreidel-toast {
-  pointer-events: auto;
+  pointer-events: none;
   align-self: center;
   display: flex;
   align-items: center;
@@ -358,6 +358,7 @@ button {
 }
 
 .toast-stop-btn {
+  pointer-events: auto;
   flex: 0 0 auto;
   appearance: none;
   border: 1px solid rgba(255, 180, 120, 0.55);

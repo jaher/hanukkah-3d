@@ -11,18 +11,18 @@
 
 import * as THREE from 'three';
 import { OrbitControls } from 'three/addons/controls/OrbitControls.js';
-import { GatedAssetLoader } from './asset-loader.js?v=20261129-14';
-import { computeHanukkahNight, getHanukkahSchedule, isShabbatForSelection, resolveHanukkahSeasonYear } from './hanukkah-calendar.js?v=20261129-14';
-import { CandleFlameRig } from './flames.js?v=20261129-14';
-import { createWinterNightExterior } from './winter-window.js?v=20261129-14';
-import { HanukkahMusicPlayer } from './hanukkah-music.js?v=20261129-14';
-import { RoomSoundEffects } from './sfx.js?v=20261129-14';
-import { GeltCoinPhysics } from './coin-physics.js?v=20261129-14';
-import { ChallahClothCover } from './phys-cloth.js?v=20261129-14';
-import { VelvetCurtainPanel } from './curtain-cloth.js?v=20261129-14';
-import { MatchStrikeEffect } from './match-strike.js?v=20261129-14';
+import { GatedAssetLoader } from './asset-loader.js?v=20261129-15';
+import { computeHanukkahNight, getHanukkahSchedule, isShabbatForSelection, resolveHanukkahSeasonYear } from './hanukkah-calendar.js?v=20261129-15';
+import { CandleFlameRig } from './flames.js?v=20261129-15';
+import { createWinterNightExterior } from './winter-window.js?v=20261129-15';
+import { HanukkahMusicPlayer } from './hanukkah-music.js?v=20261129-15';
+import { RoomSoundEffects } from './sfx.js?v=20261129-15';
+import { GeltCoinPhysics } from './coin-physics.js?v=20261129-15';
+import { ChallahClothCover } from './phys-cloth.js?v=20261129-15';
+import { VelvetCurtainPanel } from './curtain-cloth.js?v=20261129-15';
+import { MatchStrikeEffect } from './match-strike.js?v=20261129-15';
 
-const ASSET_VERSION = '20261129-14';
+const ASSET_VERSION = '20261129-15';
 const vUrl = (path) => `${path}?v=${ASSET_VERSION}`;
 
 // Exact world heights matching Blender exports (1 unit = 1 meter)
@@ -672,20 +672,33 @@ class HanukkahApp {
         this.registerInteractive(obj, 'lamps');
       }
     });
-    // Add generous invisible hit targets around both wall sconces & sideboard lamp so touching lights is effortless!
-    const lampHitGeo = new THREE.SphereGeometry(0.17, 10, 8);
-    const lampHitMat = new THREE.MeshBasicMaterial({ visible: false });
+    // Add generous invisible hit targets around both wall sconces & full sideboard lamp (shade through brass foot)
+    // Use transparent colorWrite:false DoubleSide material so Three.js raycaster ALWAYS hits reliably from any angle!
+    const lampHitMat = new THREE.MeshBasicMaterial({
+      transparent: true,
+      opacity: 0.0,
+      depthWrite: false,
+      colorWrite: false,
+      side: THREE.DoubleSide,
+    });
+    const sconceHitGeo = new THREE.SphereGeometry(0.18, 12, 8);
     for (const [lx, ly, lz] of [
       [-1.71, 1.91, -2.06],
       [1.71, 1.91, -2.06],
-      [2.48, 1.18, -0.88],
     ]) {
-      const hitMesh = new THREE.Mesh(lampHitGeo, lampHitMat);
+      const hitMesh = new THREE.Mesh(sconceHitGeo, lampHitMat);
       hitMesh.position.set(lx, ly, lz);
       hitMesh.name = `LampHitTarget_${lx.toFixed(2)}`;
       this.scene.add(hitMesh);
       this.registerInteractive(hitMesh, 'lamps');
     }
+    // Full-height sideboard lamp hit cylinder covering finial, linen shade, neck, silver urn base & brass foot (Y = 0.815..1.375)
+    const sideboardLampHitGeo = new THREE.CylinderGeometry(0.16, 0.175, 0.56, 16);
+    const sideboardLampHit = new THREE.Mesh(sideboardLampHitGeo, lampHitMat);
+    sideboardLampHit.position.set(2.48, 1.095, -0.88);
+    sideboardLampHit.name = 'LampHitTarget_Sideboard';
+    this.scene.add(sideboardLampHit);
+    this.registerInteractive(sideboardLampHit, 'lamps');
     // Hide static baked curtains while keeping the brushed-silver CurtainRod and finials intact!
     for (const oldNode of bakedCurtainNodes) {
       oldNode.visible = false;
@@ -2340,6 +2353,16 @@ class HanukkahApp {
     const raycaster = new THREE.Raycaster();
     const pointer = new THREE.Vector2();
     let pointerDownPos = null;
+    let lastPointerClickTime = 0;
+
+    const isEffectivelyVisible = (obj) => {
+      let cur = obj;
+      while (cur) {
+        if (!cur.visible) return false;
+        cur = cur.parent;
+      }
+      return true;
+    };
 
     const findInteractiveInfo = (obj) => {
       let cur = obj;
@@ -2355,16 +2378,32 @@ class HanukkahApp {
     const getVisibleInteractiveRoots = () =>
       this.interactiveRegistry
         .map((e) => e.root)
-        .filter((r) => r && r.visible);
+        .filter((r) => r && isEffectivelyVisible(r));
+
+    const setPointerNDC = (clientX, clientY) => {
+      const rect = this.canvas.getBoundingClientRect();
+      if (rect.width <= 0 || rect.height <= 0) return false;
+      pointer.x = ((clientX - rect.left) / rect.width) * 2 - 1;
+      pointer.y = -((clientY - rect.top) / rect.height) * 2 + 1;
+      return true;
+    };
+
+    const pickInteractiveAt = (clientX, clientY) => {
+      if (!setPointerNDC(clientX, clientY)) return null;
+      raycaster.setFromCamera(pointer, this.camera);
+      const hits = raycaster.intersectObjects(getVisibleInteractiveRoots(), true);
+      for (const h of hits) {
+        if (!isEffectivelyVisible(h.object)) continue;
+        const info = findInteractiveInfo(h.object);
+        if (info) return info;
+      }
+      return null;
+    };
 
     this.canvas.addEventListener('pointermove', (e) => {
       if (!this.isLoaded) return;
-      pointer.x = (e.clientX / window.innerWidth) * 2 - 1;
-      pointer.y = -(e.clientY / window.innerHeight) * 2 + 1;
-      raycaster.setFromCamera(pointer, this.camera);
-      const hits = raycaster.intersectObjects(getVisibleInteractiveRoots(), true);
-      const visibleHit = hits.find((h) => h.object.visible && findInteractiveInfo(h.object));
-      this.canvas.style.cursor = visibleHit ? 'pointer' : 'grab';
+      const info = pickInteractiveAt(e.clientX, e.clientY);
+      this.canvas.style.cursor = info ? 'pointer' : 'grab';
     });
 
     this.canvas.addEventListener('pointerdown', (e) => {
@@ -2373,20 +2412,24 @@ class HanukkahApp {
 
     this.canvas.addEventListener('pointerup', (e) => {
       if (!pointerDownPos) return;
-      const dist = Math.hypot(e.clientX - pointerDownPos.x, e.clientY - pointerDownPos.y);
+      const down = pointerDownPos;
+      pointerDownPos = null;
+      const dist = Math.hypot(e.clientX - down.x, e.clientY - down.y);
       if (dist > 6) return;
-      pointer.x = (e.clientX / window.innerWidth) * 2 - 1;
-      pointer.y = -(e.clientY / window.innerHeight) * 2 + 1;
-      raycaster.setFromCamera(pointer, this.camera);
+      lastPointerClickTime = performance.now();
+      const info = pickInteractiveAt(e.clientX, e.clientY);
+      if (info) {
+        this.handleInteractiveClick(info);
+      }
+    });
 
-      const hits = raycaster.intersectObjects(getVisibleInteractiveRoots(), true);
-      for (const h of hits) {
-        if (!h.object.visible) continue;
-        const info = findInteractiveInfo(h.object);
-        if (info) {
-          this.handleInteractiveClick(info);
-          return;
-        }
+    // Fallback for synthetic click events dispatched directly without a preceding pointerdown/pointerup pair
+    this.canvas.addEventListener('click', (e) => {
+      if (!this.isLoaded) return;
+      if (performance.now() - lastPointerClickTime < 120) return;
+      const info = pickInteractiveAt(e.clientX, e.clientY);
+      if (info) {
+        this.handleInteractiveClick(info);
       }
     });
 

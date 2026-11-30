@@ -447,6 +447,12 @@ export class MatchStrikeEffect {
     this.smokeSprite.renderOrder = 12;
     this.group.add(this.smokeSprite);
 
+    // Pure visual FX (billboard sprites, bolts, sparks, smoke) must NEVER intercept 3D scene raycasts!
+    const noopRaycast = () => {};
+    this.group.traverse((obj) => {
+      obj.raycast = noopRaycast;
+    });
+
     // 8. Exported lighting envelopes for the scene's shared dynamic bounce light
     this.flashEnv = 0.0;
     this.flameEnv = 0.0;
