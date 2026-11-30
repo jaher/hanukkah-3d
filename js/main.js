@@ -22,6 +22,7 @@ import { ChallahClothCover } from './phys-cloth.js?v=20261129-17';
 import { VelvetCurtainPanel } from './curtain-cloth.js?v=20261129-17';
 import { MatchStrikeEffect } from './match-strike.js?v=20261129-17';
 import { MaccabeesStoryBook } from './maccabees-story.js?v=20261129-17';
+import { CandleWaxDripSystem } from './wax-drips.js?v=20261129-17';
 
 const ASSET_VERSION = '20261129-17';
 const vUrl = (path) => `${path}?v=${ASSET_VERSION}`;
@@ -280,6 +281,7 @@ class HanukkahApp {
     this.renderer = null;
     this.controls = null;
     this.flameRig = null;
+    this.waxDrips = null;
     this.winterExterior = null;
     this.candleMeshes = []; // 1..8 (index 0 = Night 1 rightmost .. index 7 = Night 8 leftmost)
     this.wickMeshes = [];
@@ -351,6 +353,7 @@ class HanukkahApp {
     this.starWallR = null;
     this.starWallSpin = 0;
     this.windowStarSpinVel = 0;
+    this.windowStarReturn = null;
     this.curtains = [];
     this.curtainPanels = [];
     this.roomLightsOff = false;
@@ -413,6 +416,9 @@ class HanukkahApp {
         challahUncovered: this.challahUncovered,
         geltCoinCount: this.geltCoins.length,
         interactiveObjectCount: this.interactiveRegistry.length,
+        windowStarRotationY: this.windowStar ? this.windowStar.rotation.y : 0,
+        windowStarSpinVel: this.windowStarSpinVel,
+        windowStarReturning: Boolean(this.windowStarReturn),
       }),
     };
   }
@@ -790,8 +796,9 @@ class HanukkahApp {
     });
     this.scene.add(hanukkiahRoot);
 
-    // Build Flames Rig & Attach Exact Flame Coordinates from hanukkiah_meta.json
+    // Build Flames Rig & Live Molten Wax Drip System from hanukkiah_meta.json
     this.flameRig = new CandleFlameRig();
+    this.waxDrips = new CandleWaxDripSystem(hanukkiahRoot);
     const meta = assets.json.hanukkiah_meta;
 
     // Shamash candle & flame — ALWAYS LIT!
@@ -807,6 +814,14 @@ class HanukkahApp {
       shCandleObj.material.emissive = new THREE.Color(0xff9b32);
       shCandleObj.material.emissiveIntensity = 0.04;
       this.registerInteractive(shCandleObj, 'candle', { flame: this.shamashFlame, label: 'Shamash (Helper Candle)' });
+      this.waxDrips.addCandle({
+        candleMesh: shCandleObj,
+        flame: this.shamashFlame,
+        cupCenter: meta.shamash.cupCenter,
+        wickTip: meta.shamash.wickTip,
+        isShamash: true,
+        seed: 1.37,
+      });
     }
     const hanBody = hanukkiahRoot.getObjectByName('Hanukkiah_Body');
     if (hanBody) {
@@ -835,6 +850,14 @@ class HanukkahApp {
       this.candleFlames.push(flame);
       if (cMesh) {
         this.registerInteractive(cMesh, 'candle', { flame, label: `Hanukkah Candle #${i + 1}` });
+        this.waxDrips.addCandle({
+          candleMesh: cMesh,
+          flame,
+          cupCenter: cInfo.cupCenter,
+          wickTip: cInfo.wickTip,
+          isShamash: false,
+          seed: 4.2 + i * 7.13,
+        });
       }
     }
 
@@ -2169,6 +2192,7 @@ class HanukkahApp {
         break;
       case 'star_window':
         this.windowStarSpinVel = 9.5;
+        this.windowStarReturn = null;
         this.sfx.playChime(1760.0);
         this.showActionToast('❄️', 'Crystal Star Ornament', 'Sparkling in the winter candlelight above Jerusalem');
         break;
@@ -2576,6 +2600,9 @@ class HanukkahApp {
 
     this.flameRig.setDarkRoomBoost(off);
     const { shamashFlicker, totalLitEnergy } = this.flameRig.update(elapsed, dt);
+    if (this.waxDrips) {
+      this.waxDrips.update(dt);
+    }
 
     // Compute live X center-of-mass of currently lit Hanukkiah candles so shadows shift accurately by night!
     let litSumX = 0.0;
@@ -2664,6 +2691,27 @@ class HanukkahApp {
       if (this.windowStarSpinVel > 0.05) {
         this.windowStar.rotation.y += this.windowStarSpinVel * dt;
         this.windowStarSpinVel *= Math.exp(-dt * 2.2);
+        if (this.windowStarSpinVel <= 0.05) {
+          this.windowStarSpinVel = 0;
+          const startAngle = this.windowStar.rotation.y;
+          const swayAngle = 0.28 * Math.sin(elapsed * 0.55);
+          const delta = Math.abs(startAngle - swayAngle);
+          this.windowStarReturn = {
+            startAngle,
+            t: 0,
+            duration: Math.min(2.4, Math.max(0.9, delta / 2.8)),
+          };
+        }
+      } else if (this.windowStarReturn) {
+        this.windowStarReturn.t += dt / this.windowStarReturn.duration;
+        const p = Math.min(1.0, this.windowStarReturn.t);
+        const ease = p * p * p * (p * (p * 6 - 15) + 10);
+        const swayAngle = 0.28 * Math.sin(elapsed * 0.55);
+        this.windowStar.rotation.y =
+          this.windowStarReturn.startAngle + (swayAngle - this.windowStarReturn.startAngle) * ease;
+        if (p >= 1.0) {
+          this.windowStarReturn = null;
+        }
       } else {
         this.windowStar.rotation.y = 0.28 * Math.sin(elapsed * 0.55);
       }
