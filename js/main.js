@@ -11,18 +11,18 @@
 
 import * as THREE from 'three';
 import { OrbitControls } from 'three/addons/controls/OrbitControls.js';
-import { GatedAssetLoader } from './asset-loader.js?v=20261129-13';
-import { computeHanukkahNight, getHanukkahSchedule, isShabbatForSelection, resolveHanukkahSeasonYear } from './hanukkah-calendar.js?v=20261129-13';
-import { CandleFlameRig } from './flames.js?v=20261129-13';
-import { createWinterNightExterior } from './winter-window.js?v=20261129-13';
-import { HanukkahMusicPlayer } from './hanukkah-music.js?v=20261129-13';
-import { RoomSoundEffects } from './sfx.js?v=20261129-13';
-import { GeltCoinPhysics } from './coin-physics.js?v=20261129-13';
-import { ChallahClothCover } from './phys-cloth.js?v=20261129-13';
-import { VelvetCurtainPanel } from './curtain-cloth.js?v=20261129-13';
-import { MatchStrikeEffect } from './match-strike.js?v=20261129-13';
+import { GatedAssetLoader } from './asset-loader.js?v=20261129-14';
+import { computeHanukkahNight, getHanukkahSchedule, isShabbatForSelection, resolveHanukkahSeasonYear } from './hanukkah-calendar.js?v=20261129-14';
+import { CandleFlameRig } from './flames.js?v=20261129-14';
+import { createWinterNightExterior } from './winter-window.js?v=20261129-14';
+import { HanukkahMusicPlayer } from './hanukkah-music.js?v=20261129-14';
+import { RoomSoundEffects } from './sfx.js?v=20261129-14';
+import { GeltCoinPhysics } from './coin-physics.js?v=20261129-14';
+import { ChallahClothCover } from './phys-cloth.js?v=20261129-14';
+import { VelvetCurtainPanel } from './curtain-cloth.js?v=20261129-14';
+import { MatchStrikeEffect } from './match-strike.js?v=20261129-14';
 
-const ASSET_VERSION = '20261129-13';
+const ASSET_VERSION = '20261129-14';
 const vUrl = (path) => `${path}?v=${ASSET_VERSION}`;
 
 // Exact world heights matching Blender exports (1 unit = 1 meter)
@@ -121,6 +121,7 @@ const ASSET_MANIFEST = [
   { key: 'star_window', type: 'glb', url: vUrl('assets/models/star_window.glb'), label: 'Window Star of David Ornament' },
   { key: 'rebbe_portrait', type: 'glb', url: vUrl('assets/models/rebbe_portrait.glb'), label: 'Framed Portrait of the Lubavitcher Rebbe' },
   { key: 'jerusalem_sphere', type: 'glb', url: vUrl('assets/models/jerusalem_sphere.glb'), label: 'Frank Meisler Jerusalem Sphere' },
+  { key: 'maccabees_book', type: 'glb', url: vUrl('assets/models/maccabees_book.glb'), label: 'The Book of the Maccabees' },
   { key: 'room_lightmap', type: 'texture', url: vUrl('assets/textures/room_lightmap.jpg'), label: 'Room GI/AO Lightmap', flipY: false },
   { key: 'table_lightmap', type: 'texture', url: vUrl('assets/textures/table_lightmap.jpg'), label: 'Table GI/AO Lightmap', flipY: false },
   { key: 'winter_backdrop', type: 'texture', url: vUrl('assets/textures/winter_night_backdrop.jpg'), label: 'Winter Night Sky Panorama', flipY: true },
@@ -1250,6 +1251,18 @@ class HanukkahApp {
       this.scene.add(sphereRoot);
     }
 
+    // Heirloom Hardcover Volume — THE BOOK OF THE MACCABEES (ספר המכבים)
+    // Placed on the open front end of the right-wall walnut sideboard (Y = 0.8226 m, 0.6 mm proud of tabletop)
+    // beside the Frank Meisler Jerusalem Sphere, angled naturally toward the room so cover & ribbed spine read cleanly!
+    if (assets.models.maccabees_book) {
+      const bookRoot = enableShadows(assets.models.maccabees_book.scene, 1.38);
+      bookRoot.position.set(2.44, 0.8226, 0.11);
+      bookRoot.rotation.y = -Math.PI * 0.5 + 0.34;
+      this.maccabeesBookRoot = bookRoot;
+      this.registerInteractive(bookRoot, 'maccabees_book');
+      this.scene.add(bookRoot);
+    }
+
     // 9. Photorealistic Dynamic Lighting Rig (Warm Candlelight + Cool Winter Moonlight)
     this.setupLighting();
 
@@ -2135,6 +2148,15 @@ class HanukkahApp {
         break;
       case 'jerusalem_sphere':
         this.toggleJerusalemSphere();
+        break;
+      case 'maccabees_book':
+        this.sfx.playClothRustle();
+        this.sfx.playChime(587.3);
+        this.showActionToast(
+          '📖',
+          'The Book of the Maccabees (ספר המכבים)',
+          'Chronicle of Judah Maccabee and the Hasmoneans — the victory for religious freedom and the 164 BCE rededication of the Temple in Jerusalem'
+        );
         break;
       case 'curtain':
         if (info.panel) {
