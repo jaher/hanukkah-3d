@@ -23,6 +23,29 @@ The site computes Hanukkah dynamically for **any year** from the mathematical He
 
 ---
 
+## The Book of the Maccabees & Illuminated Story of Hanukkah
+
+On the right-wall figured walnut sideboard—beside the designer lamp and the revolving **Frank Meisler Thatcher Jerusalem Sphere**—rests an heirloom leather-bound volume of **The Book of the Maccabees (*ספר המכבים*)**, modeled in Blender with raised Smyth-sewn spine bands, 24K gold-foil stamping, gilded concave page edges, wrap-around gold corner protectors, and a crimson silk bookmark ribbon.
+
+Clicking the book glides the camera smoothly toward the sideboard and opens an **Illuminated Folio** directly over the live 3D room (while the Hanukkah music continues playing), presenting the story of Hanukkah across five custom-painted scenes grounded in **I Maccabees** and **Talmud Bavli, Shabbat 21b**:
+
+1. **Scene I — The Decree of Antiochus IV (167 BCE · Jerusalem)**: Desecration of the Temple and decrees banning Torah study and Jewish observance (*I Maccabees 1:44–45*).
+2. **Scene II — Mattathias & His Sons Refuse (167 BCE · Modi'in)**: Mattathias and his five sons reject idolatry and rally the faithful to the Judean hills (*I Maccabees 2:27*).
+3. **Scene III — Judah Maccabee & the Victory (166–164 BCE · Judean Hills)**: The few against the many outmaneuver the Seleucid armies and recapture Jerusalem (*I Maccabees 3:19*).
+4. **Scene IV — Cleansing & Rededicating the Temple (25 Kislev, 164 BCE)**: Rebuilding the altar of unhewn stones and forging a new seven-branched golden Menorah (*I Maccabees 4:52–53*).
+5. **Scene V — The Miracle of the Cruse of Oil (Eight Days of Light)**: A single sealed cruse of pure olive oil burns for eight full days, establishing Hanukkah for all generations (*Talmud Shabbat 21b · I Maccabees 4:59*).
+
+### Sideboard — Designer Lamp, Frank Meisler Jerusalem Sphere & Book of the Maccabees
+![Right-wall walnut sideboard featuring the designer lamp, revolving Frank Meisler Thatcher Jerusalem Sphere, and leather-bound Book of the Maccabees](docs/screenshots/sideboard-maccabees-book.jpg)
+
+### Illuminated Folio — Scene III: Judah Maccabee & the Victory
+![Open leather-and-parchment Illuminated Folio showing Scene III — Judah Maccabee rallying the defenders above Beth Horon](docs/screenshots/maccabees-story-judah.jpg)
+
+### Illuminated Folio — Scene V: The Miracle of the Cruse of Oil
+![Open leather-and-parchment Illuminated Folio of The Book of the Maccabees showing Scene V — The Miracle of the Cruse of Oil over the live 3D room](docs/screenshots/maccabees-story-folio.jpg)
+
+---
+
 ## Features
 
 Every prop in the room was modeled in headless Blender (`scripts/blender/`) with PBR materials and tangent-space normal maps, exported to `.glb`, paired with Cycles-baked GI/AO architectural lightmaps, and rendered live in WebGL via Three.js.
@@ -42,6 +65,8 @@ Every prop in the room was modeled in headless Blender (`scripts/blender/`) with
     - **Rebbe Portrait**: Click the framed Lubavitcher Rebbe portrait on the wall to play an authentic short clip of the Rebbe speaking (*"B'simcha u'v'tuv levav…"*, ducking background music while he speaks); click the portrait again, press `Esc`, or click the inline **■ Stop** button to stop playback anytime.
     - **Touchable Velvet Curtains**: Click or tap either royal-blue velvet curtain (or its braided tieback cord / antique-brass wall hook) to toggle it between drawn closed across the winter window and gathered & tied back to the side—featuring sliding brushed-silver rod rings, sculpted antique-brass wall tieback hooks, a braided gold cord anchored to each wall hook that physically wraps and unwraps around the curtain edge without passing through the fabric, spring-damper velvet folds, and dynamic moonlight dimming.
     - **Touchable Room Lights (Candlelight-Only Mode & Shabbat Rule)**: Click or tap either wall sconce or the sideboard lamp (or press `L`) on non-Shabbat nights to switch off all electric room lights, leaving the room bathed solely in the warm flickering golden firelight and soft dancing shadows of the Hanukkiah candles and shamash; touch again to turn the room lights back on. On Shabbat (computed dynamically from the selected date for any year), electric lights stay on and touching them displays a gentle Shabbat notice.
+    - **Frank Meisler Thatcher Jerusalem Sphere**: Mounted prominently on the right-wall walnut sideboard in 24K gold and polished silver relief depicting the Old City of Jerusalem's walls, gates, and Temple Mount; click the sculpture to toggle its slow, stately revolution on its rod.
+    - **The Book of the Maccabees (*ספר המכבים*)**: Click the leather-bound volume on the walnut sideboard to open the 5-scene **Illuminated Folio** telling the story of Hanukkah with custom oil paintings, live golden ember shimmer, English & Hebrew headings, primary source citations, `Previous` / `Next Scene` / `I–V` navigation, `Auto-Play`, and `Esc` / `Return to Room` close controls.
     - **Stars & Window**: Click the Star of David wall medallion or crystal window ornament for chimes & sparkle, or click the Jerusalem window for a swirling winter snow gust.
   - **Subtle Traditional Hanukkah Music**: Built-in polyphonic Web Audio synthesizer playing public-domain arrangements of *Ma'oz Tzur*, *The Dreidel Song*, and *Hanukkah, Oh Hanukkah* with warm room reverb at a subtle background volume—ON by default (starting automatically on page load or first click/tap if the browser blocks autoplay), with a clear **♪ Music: On / Off** control (`M` key) and next-track switcher.
   - **Gated Loading with Cancel / Retry**: The scene remains hidden until all 19 required `.glb` models, metadata, and lightmaps finish loading, backed by real `AbortController` cancellation and clean retry.
