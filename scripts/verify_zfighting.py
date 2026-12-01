@@ -405,6 +405,7 @@ DEFAULT_AUDIT_GLBS = [
     "star_wall.glb",
     "star_window.glb",
     "votive.glb",
+    "torah_scroll.glb",
 ]
 
 

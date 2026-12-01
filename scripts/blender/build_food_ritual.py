@@ -822,16 +822,16 @@ def build_table_accents_and_stars():
     mat_wick = make_pbr_material("VotiveWick", base_color=(0.06, 0.05, 0.04, 1.0), roughness=0.9)
 
     v_parts = []
-    # Silver footed base ring & top rim
-    v_parts.append(create_lathe_mesh("VotiveFoot", [(0.028, 0.0), (0.030, 0.005), (0.026, 0.012), (0.028, 0.015)], 40, mat=mat_silver))
-    v_parts.append(add_bead_ring("VotiveBeads", 0.013, 0.0285, 0.0012, 26, mat_silver))
-    # Frosted cobalt glass cup
+    # Silver footed base ring & top rim (clean non-coplanar vertical separations)
+    v_parts.append(create_lathe_mesh("VotiveFoot", [(0.028, 0.0), (0.030, 0.005), (0.026, 0.012), (0.028, 0.0145)], 40, mat=mat_silver))
+    v_parts.append(add_bead_ring("VotiveBeads", 0.013, 0.0294, 0.0012, 26, mat_silver))
+    # Frosted cobalt glass cup (embeds cleanly into silver foot throat; interior floor at Z = 0.0160)
     v_parts.append(
         create_lathe_mesh(
             "VotiveGlass",
-            [(0.026, 0.013), (0.032, 0.042), (0.035, 0.068), (0.032, 0.068), (0.029, 0.042), (0.023, 0.016)],
+            [(0.0252, 0.0125), (0.032, 0.042), (0.0345, 0.068), (0.032, 0.068), (0.029, 0.042), (0.023, 0.0160)],
             40,
-            cap_bottom=True,
+            cap_bottom=False,
             cap_top=False,
             flute_amp=0.0009,
             flute_count=12,
@@ -839,11 +839,11 @@ def build_table_accents_and_stars():
             mat=mat_glass,
         )
     )
-    # Silver upper filigree rim ring
-    v_parts.append(create_lathe_mesh("VotiveRim", [(0.0325, 0.066), (0.0365, 0.069), (0.0320, 0.071)], 40, cap_bottom=False, cap_top=False, mat=mat_silver))
-    # Inner ivory wax votive candle + wick (wick tip at Z = 0.058 -> Three.js Y = 0.058)
-    v_parts.append(create_lathe_mesh("VotiveWax", [(0.020, 0.016), (0.021, 0.046), (0.015, 0.048), (0.001, 0.046)], 28, mat=mat_wax))
-    v_parts.append(create_tube_along_points("VotiveWick", [(0, 0, 0.046), (0.001, 0, 0.057)], radii=0.0007, radial_segs=8, mat=mat_wick))
+    # Silver upper filigree rim collar cleanly proud outside glass lip (zero coplanar rim skimming!)
+    v_parts.append(create_lathe_mesh("VotiveRim", [(0.0312, 0.0668), (0.0368, 0.0692), (0.0315, 0.0718)], 40, cap_bottom=False, cap_top=False, mat=mat_silver))
+    # Inner ivory wax votive candle seated 1.8 mm proud above glass floor (Z = 0.0178 vs 0.0160 -> zero z-fighting!)
+    v_parts.append(create_lathe_mesh("VotiveWax", [(0.020, 0.0178), (0.021, 0.046), (0.015, 0.048), (0.001, 0.0462)], 28, mat=mat_wax))
+    v_parts.append(create_tube_along_points("VotiveWick", [(0, 0, 0.0472), (0.001, 0, 0.058)], radii=0.0007, radial_segs=8, mat=mat_wick))
 
     join_objects(v_parts, "Votive_Holder")
     export_glb(os.path.join(MODELS_DIR, "votive.glb"))

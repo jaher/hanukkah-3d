@@ -5,12 +5,12 @@
     "wickMesh": "Wick_Shamash",
     "wickTip": [
       0.0014,
-      0.42523,
+      0.42551,
       0.0148
     ],
     "cupCenter": [
       0.0,
-      0.33664,
+      0.33681,
       0.014
     ]
   },
@@ -21,7 +21,7 @@
       "wickMesh": "Wick_1",
       "wickTip": [
         0.1594,
-        0.3536,
+        0.3537,
         0.0008
       ],
       "cupCenter": [
@@ -36,7 +36,7 @@
       "wickMesh": "Wick_2",
       "wickTip": [
         0.1194,
-        0.3516,
+        0.3517,
         0.0008
       ],
       "cupCenter": [
@@ -51,7 +51,7 @@
       "wickMesh": "Wick_3",
       "wickTip": [
         0.0794,
-        0.3546,
+        0.3547,
         0.0008
       ],
       "cupCenter": [
@@ -66,7 +66,7 @@
       "wickMesh": "Wick_4",
       "wickTip": [
         0.0394,
-        0.3526,
+        0.3527,
         0.0008
       ],
       "cupCenter": [
@@ -81,7 +81,7 @@
       "wickMesh": "Wick_5",
       "wickTip": [
         -0.0366,
-        0.3536,
+        0.3537,
         0.0008
       ],
       "cupCenter": [
@@ -96,7 +96,7 @@
       "wickMesh": "Wick_6",
       "wickTip": [
         -0.0766,
-        0.3506,
+        0.3507,
         0.0008
       ],
       "cupCenter": [
@@ -111,7 +111,7 @@
       "wickMesh": "Wick_7",
       "wickTip": [
         -0.1166,
-        0.3546,
+        0.3547,
         0.0008
       ],
       "cupCenter": [
@@ -126,7 +126,7 @@
       "wickMesh": "Wick_8",
       "wickTip": [
         -0.1566,
-        0.3526,
+        0.3527,
         0.0008
       ],
       "cupCenter": [

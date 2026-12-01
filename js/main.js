@@ -11,20 +11,21 @@
 
 import * as THREE from 'three';
 import { OrbitControls } from 'three/addons/controls/OrbitControls.js';
-import { GatedAssetLoader } from './asset-loader.js?v=20261201-01';
-import { computeHanukkahNight, getHanukkahSchedule, isShabbatForSelection, resolveHanukkahSeasonYear } from './hanukkah-calendar.js?v=20261201-01';
-import { CandleFlameRig } from './flames.js?v=20261201-01';
-import { createWinterNightExterior } from './winter-window.js?v=20261201-01';
-import { HanukkahMusicPlayer } from './hanukkah-music.js?v=20261201-01';
-import { RoomSoundEffects } from './sfx.js?v=20261201-01';
-import { GeltCoinPhysics } from './coin-physics.js?v=20261201-01';
-import { ChallahClothCover } from './phys-cloth.js?v=20261201-01';
-import { VelvetCurtainPanel } from './curtain-cloth.js?v=20261201-01';
-import { MatchStrikeEffect } from './match-strike.js?v=20261201-01';
-import { MaccabeesStoryBook } from './maccabees-story.js?v=20261201-01';
-import { CandleWaxDripSystem } from './wax-drips.js?v=20261201-01';
+import { GatedAssetLoader } from './asset-loader.js?v=20261201-02';
+import { computeHanukkahNight, getHanukkahSchedule, isShabbatForSelection, resolveHanukkahSeasonYear } from './hanukkah-calendar.js?v=20261201-02';
+import { CandleFlameRig } from './flames.js?v=20261201-02';
+import { createWinterNightExterior } from './winter-window.js?v=20261201-02';
+import { HanukkahMusicPlayer } from './hanukkah-music.js?v=20261201-02';
+import { RoomSoundEffects } from './sfx.js?v=20261201-02';
+import { GeltCoinPhysics } from './coin-physics.js?v=20261201-02';
+import { ChallahClothCover } from './phys-cloth.js?v=20261201-02';
+import { VelvetCurtainPanel } from './curtain-cloth.js?v=20261201-02';
+import { MatchStrikeEffect } from './match-strike.js?v=20261201-02';
+import { MaccabeesStoryBook } from './maccabees-story.js?v=20261201-02';
+import { CandleWaxDripSystem } from './wax-drips.js?v=20261201-02';
+import { OpticalDepthOfFieldPipeline } from './photoreal-dof.js?v=20261201-02';
 
-const ASSET_VERSION = '20261201-01';
+const ASSET_VERSION = '20261201-02';
 const vUrl = (path) => `${path}?v=${ASSET_VERSION}`;
 
 // Exact world heights matching Blender exports (1 unit = 1 meter)
@@ -124,8 +125,12 @@ const ASSET_MANIFEST = [
   { key: 'rebbe_portrait', type: 'glb', url: vUrl('assets/models/rebbe_portrait.glb'), label: 'Framed Portrait of the Lubavitcher Rebbe' },
   { key: 'jerusalem_sphere', type: 'glb', url: vUrl('assets/models/jerusalem_sphere.glb'), label: 'Frank Meisler Jerusalem Sphere' },
   { key: 'maccabees_book', type: 'glb', url: vUrl('assets/models/maccabees_book.glb'), label: 'The Book of the Maccabees' },
+  { key: 'torah_scroll', type: 'glb', url: vUrl('assets/models/torah_scroll.glb'), label: 'Heirloom Sefer Torah Scroll' },
   { key: 'room_lightmap', type: 'texture', url: vUrl('assets/textures/room_lightmap.jpg'), label: 'Room GI/AO Lightmap', flipY: false },
   { key: 'table_lightmap', type: 'texture', url: vUrl('assets/textures/table_lightmap.jpg'), label: 'Table GI/AO Lightmap', flipY: false },
+  { key: 'table_worn_albedo', type: 'texture', url: vUrl('assets/textures/table_worn_walnut_albedo.jpg'), label: 'Worn Heirloom Walnut Albedo', wrap: THREE.RepeatWrapping, colorSpace: THREE.SRGBColorSpace },
+  { key: 'table_worn_rough', type: 'texture', url: vUrl('assets/textures/table_worn_walnut_rough.jpg'), label: 'Worn Heirloom Walnut Roughness', wrap: THREE.RepeatWrapping, colorSpace: THREE.NoColorSpace },
+  { key: 'table_worn_normal', type: 'texture', url: vUrl('assets/textures/table_worn_walnut_normal.png'), label: 'Worn Heirloom Walnut Normal', wrap: THREE.RepeatWrapping, colorSpace: THREE.NoColorSpace },
   { key: 'winter_backdrop', type: 'texture', url: vUrl('assets/textures/winter_night_backdrop.jpg'), label: 'Winter Night Sky Panorama', flipY: true },
 ];
 
@@ -279,9 +284,12 @@ class HanukkahApp {
     this.scene = null;
     this.camera = null;
     this.renderer = null;
+    this.dofPipeline = null;
+    this.dofFocusCurrent = 1.85;
     this.controls = null;
     this.flameRig = null;
     this.waxDrips = null;
+    this.torahScrollRoot = null;
     this.winterExterior = null;
     this.candleMeshes = []; // 1..8 (index 0 = Night 1 rightmost .. index 7 = Night 8 leftmost)
     this.wickMeshes = [];
@@ -751,9 +759,17 @@ class HanukkahApp {
       this.registerInteractive(panel.group, 'curtain', { panel });
     }
 
-    // 5. Dining Table + Embroidered Runner + Table Lightmap
+    // 5. Dining Table + Embroidered Runner + Slightly Worn Heirloom Walnut Texture + Table Lightmap
     const tableRoot = assets.models.table.scene;
     tableRoot.position.set(0, 0, TABLE_Z);
+    const maxAniso = Math.min(16, this.renderer.capabilities.getMaxAnisotropy());
+    for (const texKey of ['table_worn_albedo', 'table_worn_rough', 'table_worn_normal']) {
+      const tex = assets.textures[texKey];
+      if (tex) {
+        tex.anisotropy = maxAniso;
+        tex.needsUpdate = true;
+      }
+    }
     tableRoot.traverse((obj) => {
       if (!obj.isMesh) return;
       obj.castShadow = true;
@@ -764,8 +780,24 @@ class HanukkahApp {
       ) {
         const mats = Array.isArray(obj.material) ? obj.material : [obj.material];
         for (const m of mats) {
+          if (m.name && m.name.includes('TableWalnut') && !m.name.includes('Dark')) {
+            if (assets.textures.table_worn_albedo) m.map = assets.textures.table_worn_albedo;
+            if (assets.textures.table_worn_rough) {
+              m.roughnessMap = assets.textures.table_worn_rough;
+              m.roughness = 0.94; // multiplied by worn roughness map (0.24..0.78) for realistic satin-rubbed patina!
+            }
+            if (assets.textures.table_worn_normal) {
+              m.normalMap = assets.textures.table_worn_normal;
+              m.normalScale = new THREE.Vector2(0.82, 0.82);
+            }
+            if ('clearcoat' in m) {
+              m.clearcoat = 0.24;
+              m.clearcoatRoughness = 0.30;
+            }
+            m.envMapIntensity = 1.25;
+          }
           m.lightMap = assets.textures.table_lightmap;
-          m.lightMapIntensity = 0.30;
+          m.lightMapIntensity = 0.26;
           m.needsUpdate = true;
           this.tableLightmapMats.push(m);
         }
@@ -1303,8 +1335,46 @@ class HanukkahApp {
       this.scene.add(bookRoot);
     }
 
-    // 9. Photorealistic Dynamic Lighting Rig (Warm Candlelight + Cool Winter Moonlight)
+    // Heirloom Miniature Torah Scroll (Sefer Torah) in Woven Royal-Sapphire Velvet Mantle (Me'il)
+    // Placed unobstructed on the open back-left walnut tabletop (-0.31, TABLE_Y, -0.68), angled toward
+    // the warm Hanukkiah flames so its woven velvet fabric & gold embroidery catch grazing candlelight!
+    if (assets.models.torah_scroll) {
+      const torahRoot = enableShadows(assets.models.torah_scroll.scene, 1.50);
+      torahRoot.position.set(-0.31, TABLE_Y, -0.68);
+      torahRoot.rotation.y = 0.28;
+      torahRoot.traverse((obj) => {
+        if (!obj.isMesh || !obj.material) return;
+        if (obj.name.includes('Torah_Velvet_Mantle') || (obj.material.name && obj.material.name.includes('TorahVelvetMantle'))) {
+          const oldM = obj.material;
+          const velvetMat = new THREE.MeshPhysicalMaterial({
+            name: 'TorahVelvetMantle_WovenSheen',
+            color: new THREE.Color(0xffffff),
+            map: oldM.map || null,
+            roughnessMap: oldM.roughnessMap || null,
+            normalMap: oldM.normalMap || null,
+            normalScale: new THREE.Vector2(1.65, 1.65),
+            roughness: 0.90,
+            metalness: 0.08,
+            sheen: 0.95,
+            sheenRoughness: 0.44,
+            sheenColor: new THREE.Color(0x9cb8f0), // rich sapphire-silver velvet sheen catching warm candlelight!
+            envMapIntensity: 1.30,
+          });
+          if (velvetMat.map) velvetMat.map.anisotropy = maxAniso;
+          if (velvetMat.normalMap) velvetMat.normalMap.anisotropy = maxAniso;
+          obj.material = velvetMat;
+        }
+      });
+      this.torahScrollRoot = torahRoot;
+      this.registerInteractive(torahRoot, 'torah_scroll');
+      this.scene.add(torahRoot);
+    }
+
+    // 9. Photorealistic Dynamic Lighting Rig (Warm Candlelight + Soft Wall Bounce + Cool Winter Moonlight)
     this.setupLighting();
+
+    // 9b. Photographic Shallow Depth-of-Field Post-Processing (HDR RenderTarget + Real DepthTexture Bokeh + ACES OutputPass)
+    this.setupPostProcessing();
 
     // 10. Wire HUD controls, keyboard shortcuts, interactive Maccabees Storybook, and URL query parameters
     this.maccabeesStory = new MaccabeesStoryBook({
@@ -1412,8 +1482,8 @@ class HanukkahApp {
     this.scene.add(moonLight);
     this.scene.add(moonLight.target);
 
-    // Warm tabletop bounce fill (active only in candlelight-only mode to simulate warm runner/wood bounce!)
-    const candleBounceLight = new THREE.PointLight(0xff7d1e, 0.0, 4.5, 1.6);
+    // Warm tabletop bounce fill (active in BOTH normal & candlelight-only mode to give real honeyed firelight bounce!)
+    const candleBounceLight = new THREE.PointLight(0xff8424, 0.35, 5.2, 1.45);
     candleBounceLight.position.set(0.0, RUNNER_Y + 0.17, -0.16);
     this.scene.add(candleBounceLight);
 
@@ -1433,6 +1503,20 @@ class HanukkahApp {
       rearWarmFill,
       moonLight,
     };
+  }
+
+  setupPostProcessing() {
+    try {
+      // Subtle photographic 50mm f/2.8 shallow depth of field (hero focal plane tack-sharp, buttery background bokeh!)
+      this.dofPipeline = new OpticalDepthOfFieldPipeline(this.renderer, this.scene, this.camera, {
+        focusDist: 1.85,
+        aperture: 0.0088,
+        maxBlur: 0.0072,
+      });
+    } catch (err) {
+      console.warn('[Hanukkah 3D] Falling back to direct WebGL render (DoF init failed):', err);
+      this.dofPipeline = null;
+    }
   }
 
   /**
@@ -2210,6 +2294,10 @@ class HanukkahApp {
       case 'maccabees_book':
         this.openMaccabeesStory();
         break;
+      case 'torah_scroll':
+        this.sfx.playChime(1046.5);
+        this.showActionToast('📜', 'Sefer Torah (Torah Scroll)', 'Dressed in woven royal-sapphire velvet mantle with sterling silver Rimonim finials');
+        break;
       case 'curtain':
         if (info.panel) {
           const closed = info.panel.toggle();
@@ -2581,6 +2669,9 @@ class HanukkahApp {
     if (!this.camera || !this.renderer) return;
     this.updateCameraProjection();
     this.renderer.setSize(window.innerWidth, window.innerHeight);
+    if (this.dofPipeline) {
+      this.dofPipeline.setSize(window.innerWidth, window.innerHeight);
+    }
   }
 
   animate() {
@@ -2616,45 +2707,67 @@ class HanukkahApp {
     }
     const litCenterX = litWeight > 0.01 ? litSumX / litWeight : 0.0;
 
-    // Electric fixtures & lamp shades switch completely OFF in candlelight-only mode!
-    if (this.lights.sconceL) this.lights.sconceL.intensity = 0.72 * on;
-    if (this.lights.sconceR) this.lights.sconceR.intensity = 0.72 * on;
-    if (this.lights.sideboardLamp) this.lights.sideboardLamp.intensity = 0.65 * on;
-    if (this.lights.sphereGalleryKey) this.lights.sphereGalleryKey.intensity = 0.62 * on;
-    if (this.lights.rearWarmFill) this.lights.rearWarmFill.intensity = 1.15 * on;
-    if (this.lights.hemi) this.lights.hemi.intensity = 0.34 * on + 0.032 * off;
-    if (this.lights.silverRimFill) this.lights.silverRimFill.intensity = 0.42 * on;
-    this.scene.environmentIntensity = 1.0 * on + 0.16 * off;
+    // Soft indirect warm menorah bounce spilling onto the plaster walls, wainscot & velvet curtains
+    // (reuses the existing wall sconces & rear fill lights for zero extra GPU shader cost on phones!)
+    const softFlicker = 0.94 + 0.06 * Math.sin(elapsed * 4.1 + 0.7) * Math.cos(elapsed * 2.6 + 1.3);
+    const candleWarmth = (0.48 * shamashFlicker + totalLitEnergy * 0.24) * softFlicker;
+    const leftBias = 1.0 + Math.max(-0.22, Math.min(0.28, -litCenterX * 1.4));
+    const rightBias = 1.0 + Math.max(-0.22, Math.min(0.28, litCenterX * 1.4));
+
+    // Electric fixtures + warm candle wall-bounce blended cleanly onto left, right, and rear walls!
+    if (this.lights.sconceL) {
+      const bounceL = (0.28 * on + 0.56 * off) * candleWarmth * leftBias;
+      this.lights.sconceL.color.setHex(0xffcb8c).lerp(new THREE.Color(0xff8824), Math.min(1.0, 0.38 * on + 0.95 * off));
+      this.lights.sconceL.intensity = 0.48 * on + bounceL;
+    }
+    if (this.lights.sconceR) {
+      const bounceR = (0.28 * on + 0.56 * off) * candleWarmth * rightBias;
+      this.lights.sconceR.color.setHex(0xffcb8c).lerp(new THREE.Color(0xff8824), Math.min(1.0, 0.38 * on + 0.95 * off));
+      this.lights.sconceR.intensity = 0.48 * on + bounceR;
+    }
+    if (this.lights.sideboardLamp) this.lights.sideboardLamp.intensity = 0.56 * on;
+    if (this.lights.sphereGalleryKey) this.lights.sphereGalleryKey.intensity = 0.54 * on;
+    if (this.lights.rearWarmFill) {
+      const bounceRear = (0.24 * on + 0.46 * off) * candleWarmth;
+      this.lights.rearWarmFill.color.setHex(0xffcf94).lerp(new THREE.Color(0xff8a26), Math.min(1.0, 0.34 * on + 0.95 * off));
+      this.lights.rearWarmFill.intensity = 0.62 * on + bounceRear;
+    }
+    if (this.lights.hemi) {
+      this.lights.hemi.color.setHex(0xffe0b5).lerp(new THREE.Color(0xffa652), 0.35 + 0.45 * off);
+      this.lights.hemi.intensity = 0.22 * on + 0.048 * off * softFlicker;
+    }
+    if (this.lights.silverRimFill) this.lights.silverRimFill.intensity = 0.36 * on;
+    this.scene.environmentIntensity = 0.84 * on + 0.16 * off;
 
     for (const m of this.roomLightmapMats) {
-      m.lightMapIntensity = 0.78 * on + 0.025 * off;
+      m.lightMapIntensity = 0.54 * on + 0.025 * off;
     }
     for (const m of this.tableLightmapMats) {
-      m.lightMapIntensity = 0.30 * on + 0.020 * off;
+      m.lightMapIntensity = 0.24 * on + 0.020 * off;
     }
     for (const entry of this.lampShadeMaterials) {
       entry.mat.emissiveIntensity = entry.onEmissiveIntensity * on;
       entry.mat.color.lerpColors(entry.onColor, entry.offColor, off);
     }
 
-    // Shamash shadow-casting firelight: ALWAYS lit; blooms into rich atmospheric golden room light when lamps are off!
+    // Shamash shadow-casting firelight: ALWAYS lit; casts rich warm 2200K firelight across room & table!
     const shamashJitterX = (0.004 + 0.004 * off) * Math.sin(elapsed * 5.2);
     const shamashJitterZ = 0.003 * off * Math.cos(elapsed * 4.3);
     this.lights.shamashLight.position.set(shamashJitterX, RUNNER_Y + 0.455, -0.38 + shamashJitterZ);
-    this.lights.shamashLight.distance = 5.2 + 4.8 * off;
-    this.lights.shamashLight.decay = 1.72 - 0.34 * off;
-    this.lights.shamashLight.color.setHex(0xffa442).lerp(new THREE.Color(0xff8c24), off);
-    this.lights.shamashLight.intensity = (1.32 * on + 3.25 * off) * shamashFlicker;
+    this.lights.shamashLight.distance = 7.4 + 3.2 * off;
+    this.lights.shamashLight.decay = 1.48 - 0.16 * off;
+    this.lights.shamashLight.color.setHex(0xff9c38).lerp(new THREE.Color(0xff8a22), off);
+    this.lights.shamashLight.intensity = (2.25 * on + 3.65 * off) * shamashFlicker;
 
     // Collective 8-branch shadow-casting firelight: shifts to lit candle centroid & grows warmly Night 1 -> Night 8!
-    const candleDanceX = 0.005 * off * Math.sin(elapsed * 6.7 + 1.1);
-    const candleDanceZ = 0.004 * off * Math.cos(elapsed * 5.4 + 0.4);
+    const candleDanceX = (0.003 + 0.005 * off) * Math.sin(elapsed * 6.7 + 1.1);
+    const candleDanceZ = (0.002 + 0.004 * off) * Math.cos(elapsed * 5.4 + 0.4);
     this.lights.menorahLight.position.set(litCenterX + candleDanceX, RUNNER_Y + 0.395, -0.35 + candleDanceZ);
-    this.lights.menorahLight.distance = 5.8 + 5.2 * off;
-    this.lights.menorahLight.decay = 1.58 - 0.24 * off;
-    this.lights.menorahLight.color.setHex(0xff9630).lerp(new THREE.Color(0xff7f1a), off);
-    const collectiveOn = totalLitEnergy > 0.01 ? 0.38 + totalLitEnergy * 0.24 : 0.0;
-    const collectiveCandlelit = totalLitEnergy > 0.01 ? 0.95 + totalLitEnergy * 0.62 : 0.0;
+    this.lights.menorahLight.distance = 7.8 + 3.6 * off;
+    this.lights.menorahLight.decay = 1.42 - 0.14 * off;
+    this.lights.menorahLight.color.setHex(0xff8e26).lerp(new THREE.Color(0xff7d18), off);
+    const collectiveOn = totalLitEnergy > 0.01 ? 0.78 + totalLitEnergy * 0.44 : 0.0;
+    const collectiveCandlelit = totalLitEnergy > 0.01 ? 1.20 + totalLitEnergy * 0.72 : 0.0;
     this.lights.menorahLight.intensity = collectiveOn * on + collectiveCandlelit * off;
 
     // Warm tabletop diffuse firelight bounce (or blinding lightning-fast match strike flash when striking!)
@@ -2670,8 +2783,8 @@ class HanukkahApp {
         this.lights.candleBounceLight.intensity = 5.5 * fEnv + 1.45 * flEnv;
       } else {
         this.lights.candleBounceLight.position.set(litCenterX * 0.45, RUNNER_Y + 0.18, -0.15);
-        this.lights.candleBounceLight.color.setHex(0xff7d1e);
-        this.lights.candleBounceLight.intensity = off * (0.42 * shamashFlicker + totalLitEnergy * 0.14);
+        this.lights.candleBounceLight.color.setHex(0xff8222);
+        this.lights.candleBounceLight.intensity = (0.42 * on + 0.68 * off) * (0.45 * shamashFlicker + totalLitEnergy * 0.18);
       }
     }
 
@@ -2829,7 +2942,16 @@ class HanukkahApp {
 
     this.controls.update();
     this.enforceCameraInsideRoom(dt);
-    this.renderer.render(this.scene, this.camera);
+
+    if (this.dofPipeline) {
+      // Smooth cinema-lens autofocus tracking distance to the OrbitControls focal target
+      const desiredFocus = Math.max(0.35, Math.min(5.0, this.camera.position.distanceTo(this.controls.target)));
+      this.dofFocusCurrent += (desiredFocus - this.dofFocusCurrent) * Math.min(1.0, dt * 6.5);
+      this.dofPipeline.setFocusDistance(this.dofFocusCurrent);
+      this.dofPipeline.render();
+    } else {
+      this.renderer.render(this.scene, this.camera);
+    }
   }
 }
 
