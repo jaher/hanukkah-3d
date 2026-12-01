@@ -270,34 +270,34 @@ def build_bobeche_and_cup(prefix, cx, cy, base_z, mat_carved, mat_polished, mat_
     bob.location = (cx, cy, base_z)
     objs.append(bob)
 
-    # Double beaded silver pearl collars (under calyx AND cleanly proud around scalloped bobeche lip — zero skimming!)
-    objs.append(add_bead_ring(f"{prefix}_BeadsLow", base_z + 0.0075, 0.0076 * scale, 0.0015 * scale, 16, mat_polished, (cx, cy)))
-    objs.append(add_bead_ring(f"{prefix}_BeadsRim", base_z + 0.0218, 0.0208 * scale, 0.0013 * scale, 24, mat_polished, (cx, cy)))
+    # Double beaded silver pearl collars (under calyx AND around scalloped bobeche rim!)
+    objs.append(add_bead_ring(f"{prefix}_BeadsLow", base_z + 0.0075, 0.0072 * scale, 0.0015 * scale, 16, mat_polished, (cx, cy)))
+    objs.append(add_bead_ring(f"{prefix}_BeadsRim", base_z + 0.0205, 0.0192 * scale, 0.0012 * scale, 24, mat_polished, (cx, cy)))
 
-    # Chased & gadrooned tulip candle cup (hollow interior; base embeds 1.2 mm into bobeche throat — zero coplanar overlap!)
-    cup_z0 = base_z + 0.0138
-    cup_h = 0.0272 * scale
+    # Chased & gadrooned tulip candle cup (hollow interior)
+    cup_z0 = base_z + 0.0150
+    cup_h = 0.026 * scale
     cup_profile = [
         (0.0072 * scale, 0.000),
-        (0.0104 * scale, 0.0065 * scale),
-        (0.0108 * scale, 0.0135 * scale),
-        (0.0094 * scale, 0.0205 * scale),
+        (0.0104 * scale, 0.0055 * scale),
+        (0.0108 * scale, 0.0125 * scale),
+        (0.0094 * scale, 0.0195 * scale),
         (0.0120 * scale, cup_h - 0.0015),
         (0.0114 * scale, cup_h),
         (0.0094 * scale, cup_h),
         (0.0073 * scale, cup_h - 0.003),
-        (0.0067 * scale, 0.0040 * scale),
-        (0.0005, 0.0040 * scale),
+        (0.0067 * scale, 0.004 * scale),
+        (0.0005, 0.004 * scale),
     ]
     cup = create_uv_lathe(
         f"{prefix}_Cup",
         cup_profile,
         segments=48,
-        cap_bottom=False,
+        cap_bottom=True,
         cap_top=False,
         flute_amp=0.00085 * scale,
         flute_count=12,
-        flute_z_range=(0.003 * scale, 0.021 * scale),
+        flute_z_range=(0.002 * scale, 0.020 * scale),
         uv_repeat_u=1.5,
         uv_repeat_v=0.5,
         mat=mat_carved,
@@ -305,10 +305,10 @@ def build_bobeche_and_cup(prefix, cx, cy, base_z, mat_carved, mat_polished, mat_
     cup.location = (cx, cy, cup_z0)
     objs.append(cup)
 
-    # Decorative waist molding ring cleanly proud of maximum fluted cup crest (0.0108 + 0.00085 = 0.01165 -> crest at 0.0126!)
+    # Decorative waist molding ring on cup
     ring = create_uv_lathe(
         f"{prefix}_Ring",
-        [(0.0094 * scale, 0.0116 * scale), (0.0126 * scale, 0.0134 * scale), (0.0094 * scale, 0.0152 * scale)],
+        [(0.0096 * scale, 0.0110 * scale), (0.0112 * scale, 0.0124 * scale), (0.0096 * scale, 0.0138 * scale)],
         segments=36,
         cap_bottom=False,
         cap_top=False,
@@ -318,8 +318,7 @@ def build_bobeche_and_cup(prefix, cx, cy, base_z, mat_carved, mat_polished, mat_
     objs.append(ring)
 
     cup_rim_z = cup_z0 + cup_h
-    # Candle base sits cleanly 1.8 mm above cup interior floor (0.0040 * scale) -> zero coplanar z-fighting!
-    candle_seat_z = cup_z0 + 0.0058 * scale
+    candle_seat_z = cup_z0 + 0.0045 * scale
     return objs, cup_rim_z, candle_seat_z
 
 
