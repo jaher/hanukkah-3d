@@ -6,12 +6,19 @@
 
 import * as THREE from 'three';
 import { GLTFLoader } from 'three/addons/loaders/GLTFLoader.js';
+import { DRACOLoader } from 'three/addons/loaders/DRACOLoader.js';
+
+const DRACO_DECODER_PATH = 'https://cdn.jsdelivr.net/npm/three@0.170.0/examples/jsm/libs/draco/gltf/';
 
 export class GatedAssetLoader {
   constructor(manifest) {
     this.manifest = manifest;
     this.controller = null;
+    this.dracoLoader = new DRACOLoader();
+    this.dracoLoader.setDecoderPath(DRACO_DECODER_PATH);
+    this.dracoLoader.preload();
     this.gltfLoader = new GLTFLoader();
+    this.gltfLoader.setDRACOLoader(this.dracoLoader);
   }
 
   cancel() {

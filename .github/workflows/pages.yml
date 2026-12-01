@@ -28,7 +28,7 @@ jobs:
         run: python3 scripts/verify_imports.py
       - name: Audit scene GLBs for coplanar z-fighting
         run: |
-          python3 -c "import numpy" 2>/dev/null || pip install --quiet numpy
+          python3 -c "import numpy, DracoPy" 2>/dev/null || pip install --quiet numpy DracoPy
           python3 scripts/verify_zfighting.py
       - name: Setup Pages
         uses: actions/configure-pages@v5

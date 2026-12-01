@@ -21,15 +21,249 @@ Usage:
 """
 
 import argparse
+import base64
 import glob
+import http.server
 import json
 import math
 import os
+import shutil
+import socket
 import struct
+import subprocess
 import sys
+import tempfile
+import threading
+import time
+import urllib.request
 from collections import defaultdict
 
 import numpy as np
+
+try:
+    import DracoPy as _DRACO_PY
+except ImportError:
+    _DRACO_PY = None
+
+_WASM_DRACO_SESSION = None
+
+
+class _ChromiumDracoDecoder:
+    """Fallback KHR_draco_mesh_compression decoder using headless Chromium + Three.js draco_decoder.wasm."""
+
+    _HTML = """<!DOCTYPE html><html><body>
+<script src="https://cdn.jsdelivr.net/npm/three@0.170.0/examples/jsm/libs/draco/gltf/draco_wasm_wrapper.js"></script>
+<script>
+window.__ready = (async () => {
+  const wasm = await fetch('https://cdn.jsdelivr.net/npm/three@0.170.0/examples/jsm/libs/draco/gltf/draco_decoder.wasm').then(r => r.arrayBuffer());
+  window.__dmod = await DracoDecoderModule({ wasmBinary: wasm });
+  return true;
+})();
+window.__decode = async function(b64, posAttrId) {
+  await window.__ready;
+  const dm = window.__dmod;
+  const raw = atob(b64);
+  const bytes = new Int8Array(raw.length);
+  for (let i = 0; i < raw.length; i++) bytes[i] = raw.charCodeAt(i);
+  const buf = new dm.DecoderBuffer();
+  buf.Init(bytes, bytes.length);
+  const dec = new dm.Decoder();
+  const mesh = new dm.Mesh();
+  const st = dec.DecodeBufferToMesh(buf, mesh);
+  if (!st.ok()) throw new Error('Draco decode failed: ' + st.error_msg());
+  const attr = posAttrId !== null && posAttrId !== undefined
+    ? dec.GetAttributeByUniqueId(mesh, posAttrId)
+    : dec.GetAttribute(mesh, dm.POSITION);
+  const nPts = mesh.num_points();
+  const nFaces = mesh.num_faces();
+  const arr = new dm.DracoFloat32Array();
+  dec.GetAttributeFloatForAllPoints(mesh, attr, arr);
+  const pts = new Array(nPts * 3);
+  for (let i = 0; i < nPts * 3; i++) pts[i] = arr.GetValue(i);
+  const face = new dm.DracoInt32Array();
+  const faces = new Array(nFaces * 3);
+  for (let f = 0; f < nFaces; f++) {
+    dec.GetFaceFromMesh(mesh, f, face);
+    faces[f * 3] = face.GetValue(0);
+    faces[f * 3 + 1] = face.GetValue(1);
+    faces[f * 3 + 2] = face.GetValue(2);
+  }
+  dm.destroy(face); dm.destroy(arr); dm.destroy(mesh); dm.destroy(dec); dm.destroy(buf);
+  return { pts, faces };
+};
+</script></body></html>"""
+
+    def __init__(self):
+        chrome_bin = shutil.which("chromium") or shutil.which("google-chrome")
+        if not chrome_bin:
+            raise RuntimeError("Neither DracoPy nor chromium is available to decode Draco-compressed GLBs")
+        with socket.socket() as s:
+            s.bind(("127.0.0.1", 0))
+            hp = s.getsockname()[1]
+        with socket.socket() as s:
+            s.bind(("127.0.0.1", 0))
+            cp = s.getsockname()[1]
+        html_bytes = self._HTML.encode("utf-8")
+
+        class _H(http.server.BaseHTTPRequestHandler):
+            def do_GET(self_h):
+                self_h.send_response(200)
+                self_h.send_header("Content-Type", "text/html")
+                self_h.send_header("Content-Length", str(len(html_bytes)))
+                self_h.end_headers()
+                self_h.wfile.write(html_bytes)
+
+            def log_message(self_h, *a):
+                pass
+
+        self.srv = http.server.ThreadingHTTPServer(("127.0.0.1", hp), _H)
+        threading.Thread(target=self.srv.serve_forever, daemon=True).start()
+        self.udir = tempfile.mkdtemp(prefix="zf_draco_")
+        self.proc = subprocess.Popen(
+            [chrome_bin, "--headless", "--no-sandbox", "--disable-dev-shm-usage",
+             f"--remote-debugging-port={cp}", f"--user-data-dir={self.udir}", "about:blank"],
+            stdout=subprocess.DEVNULL, stderr=subprocess.DEVNULL,
+        )
+        ws_url = None
+        for _ in range(50):
+            try:
+                with urllib.request.urlopen(f"http://127.0.0.1:{cp}/json/list", timeout=2) as r:
+                    for pg in json.loads(r.read()):
+                        if pg.get("type") == "page" and pg.get("webSocketDebuggerUrl"):
+                            ws_url = pg["webSocketDebuggerUrl"]
+                            break
+                if ws_url:
+                    break
+            except Exception:
+                time.sleep(0.2)
+        if not ws_url:
+            raise RuntimeError("Failed to connect to headless Chromium for Draco decoding")
+        rest = ws_url.replace("ws://", "")
+        hostport, path = rest.split("/", 1)
+        h, p = hostport.split(":")
+        self.sock = socket.create_connection((h, int(p)), timeout=60)
+        key = base64.b64encode(os.urandom(16)).decode()
+        self.sock.sendall(
+            f"GET /{path} HTTP/1.1\r\nHost: {hostport}\r\nUpgrade: websocket\r\n"
+            f"Connection: Upgrade\r\nSec-WebSocket-Key: {key}\r\nSec-WebSocket-Version: 13\r\n\r\n".encode()
+        )
+        buf = b""
+        while b"\r\n\r\n" not in buf:
+            buf += self.sock.recv(4096)
+        self.buf = buf.split(b"\r\n\r\n", 1)[1]
+        self.mid = 0
+        self._call("Page.enable")
+        self._call("Runtime.enable")
+        self._call("Page.navigate", {"url": f"http://127.0.0.1:{hp}/"})
+        time.sleep(0.6)
+        self._eval("window.__ready")
+
+    def _rex(self, n):
+        while len(self.buf) < n:
+            c = self.sock.recv(65536)
+            if not c:
+                raise EOFError("WS closed")
+            self.buf += c
+        o, self.buf = self.buf[:n], self.buf[n:]
+        return o
+
+    def _rmsg(self):
+        chks, mop = [], None
+        while True:
+            hd = self._rex(2)
+            fin, op = bool(hd[0] & 0x80), hd[0] & 0x0F
+            m, ln = bool(hd[1] & 0x80), hd[1] & 0x7F
+            if ln == 126:
+                ln = struct.unpack("!H", self._rex(2))[0]
+            elif ln == 127:
+                ln = struct.unpack("!Q", self._rex(8))[0]
+            mk = self._rex(4) if m else None
+            pl = self._rex(ln)
+            if mk:
+                pl = bytes(b ^ mk[i % 4] for i, b in enumerate(pl))
+            if op == 8:
+                raise EOFError("WS closed")
+            if op == 9:
+                continue
+            if op != 0:
+                mop = op
+            chks.append(pl)
+            if fin:
+                return mop, b"".join(chks)
+
+    def _call(self, method, params=None):
+        self.mid += 1
+        cid = self.mid
+        d = json.dumps({"id": cid, "method": method, "params": params or {}}).encode("utf-8")
+        mk = os.urandom(4)
+        hd = bytearray([0x81])
+        n = len(d)
+        if n < 126:
+            hd.append(0x80 | n)
+        elif n < 65536:
+            hd.append(0x80 | 126)
+            hd.extend(struct.pack("!H", n))
+        else:
+            hd.append(0x80 | 127)
+            hd.extend(struct.pack("!Q", n))
+        hd.extend(mk)
+        self.sock.sendall(bytes(hd) + bytes(b ^ mk[i % 4] for i, b in enumerate(d)))
+        while True:
+            op, pl = self._rmsg()
+            if op != 1:
+                continue
+            msg = json.loads(pl.decode("utf-8"))
+            if msg.get("id") == cid:
+                if "error" in msg:
+                    raise RuntimeError(f"CDP error: {msg['error']}")
+                return msg.get("result", {})
+
+    def _eval(self, expr):
+        r = self._call("Runtime.evaluate", {"expression": expr, "returnByValue": True, "awaitPromise": True})
+        if "exceptionDetails" in r:
+            raise RuntimeError(f"JS exception: {r['exceptionDetails']}")
+        return r.get("result", {}).get("value")
+
+    def decode(self, draco_bytes, pos_attr_id=None):
+        b64 = base64.b64encode(draco_bytes).decode("ascii")
+        aid = "null" if pos_attr_id is None else str(int(pos_attr_id))
+        res = self._eval(f"window.__decode('{b64}', {aid})")
+        pos = np.asarray(res["pts"], dtype=np.float64).reshape(-1, 3)
+        idx = np.asarray(res["faces"], dtype=np.int64).reshape(-1, 3)
+        return pos, idx
+
+    def close(self):
+        try:
+            self.sock.close()
+        except Exception:
+            pass
+        try:
+            self.proc.terminate()
+            self.proc.wait(timeout=3)
+        except Exception:
+            try:
+                self.proc.kill()
+            except Exception:
+                pass
+        try:
+            self.srv.shutdown()
+        except Exception:
+            pass
+        shutil.rmtree(self.udir, ignore_errors=True)
+
+
+def _decode_draco_primitive(draco_bytes, pos_attr_id=None):
+    global _WASM_DRACO_SESSION
+    if _DRACO_PY is not None:
+        mesh_d = _DRACO_PY.decode(draco_bytes)
+        pos = np.asarray(mesh_d.points, dtype=np.float64).reshape(-1, 3)
+        idx = np.asarray(mesh_d.faces, dtype=np.int64).reshape(-1, 3)
+        return pos, idx
+    if _WASM_DRACO_SESSION is None:
+        import atexit
+        _WASM_DRACO_SESSION = _ChromiumDracoDecoder()
+        atexit.register(_WASM_DRACO_SESSION.close)
+    return _WASM_DRACO_SESSION.decode(draco_bytes, pos_attr_id)
 
 WORKSPACE = os.path.dirname(os.path.dirname(os.path.abspath(__file__)))
 MODELS_DIR = os.path.join(WORKSPACE, "assets", "models")
@@ -133,15 +367,25 @@ def load_glb_triangles(glb_path):
                 continue
             mat_idx = prim.get("material", None)
             mname = materials[mat_idx].get("name", f"mat_{mat_idx}") if mat_idx is not None else "default"
-            pos = get_accessor(prim["attributes"]["POSITION"]).astype(np.float64)
-            # Apply world matrix
-            pos_h = np.hstack([pos, np.ones((len(pos), 1), dtype=np.float64)])
-            wpos = (pos_h @ wm.T)[:, :3]
-            if "indices" in prim:
-                idx = get_accessor(prim["indices"]).astype(np.int64)
+            draco_ext = prim.get("extensions", {}).get("KHR_draco_mesh_compression")
+            if draco_ext is not None:
+                dbv = gltf["bufferViews"][draco_ext["bufferView"]]
+                doff = dbv.get("byteOffset", 0)
+                dbytes = blob[doff : doff + dbv["byteLength"]]
+                pos_id = draco_ext.get("attributes", {}).get("POSITION")
+                pos, idx = _decode_draco_primitive(dbytes, pos_id)
+                pos_h = np.hstack([pos, np.ones((len(pos), 1), dtype=np.float64)])
+                wpos = (pos_h @ wm.T)[:, :3]
             else:
-                idx = np.arange(len(wpos), dtype=np.int64)
-            idx = idx[: (len(idx) // 3) * 3].reshape(-1, 3)
+                pos = get_accessor(prim["attributes"]["POSITION"]).astype(np.float64)
+                # Apply world matrix
+                pos_h = np.hstack([pos, np.ones((len(pos), 1), dtype=np.float64)])
+                wpos = (pos_h @ wm.T)[:, :3]
+                if "indices" in prim:
+                    idx = get_accessor(prim["indices"]).astype(np.int64)
+                else:
+                    idx = np.arange(len(wpos), dtype=np.int64)
+                idx = idx[: (len(idx) // 3) * 3].reshape(-1, 3)
             v0 = wpos[idx[:, 0]]
             v1 = wpos[idx[:, 1]]
             v2 = wpos[idx[:, 2]]
