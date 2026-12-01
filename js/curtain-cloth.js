@@ -109,9 +109,9 @@ export class VelvetCurtainPanel {
     this.group.add(this.hookGroup);
 
     // 4. Live animated braided gold tieback rope anchored permanently to the metal wall hook
-    //    (physically wraps & unwraps around the open inner edge — NEVER passes through the curtain!)
-    this.tieSegs = 44;
-    this.tieRadSegs = 8;
+    //    (smooth circular 24-gon cross-section + 96-seg rounded oval path — NEVER passes through the curtain!)
+    this.tieSegs = 96;
+    this.tieRadSegs = 24;
     this.tieRadius = 0.0082;
     this.tieGeo = this._buildTiebackTubeGeometry();
     this.tieMesh = new THREE.Mesh(this.tieGeo, tieMat);
@@ -199,13 +199,13 @@ export class VelvetCurtainPanel {
     grp.name = this.side < 0 ? 'LiveCurtain_Left_TieKnot' : 'LiveCurtain_Right_TieKnot';
 
     // Neat braided central tie knot sitting cleanly in front of the outer tie point
-    const knot = new THREE.Mesh(new THREE.SphereGeometry(0.016, 14, 12), tieMat);
+    const knot = new THREE.Mesh(new THREE.SphereGeometry(0.016, 20, 16), tieMat);
     knot.scale.set(1.15, 0.92, 0.95);
     knot.castShadow = true;
     grp.add(knot);
 
     // Small collar ring wrapping the knot
-    const collar = new THREE.Mesh(new THREE.TorusGeometry(0.013, 0.0042, 8, 16), tieMat);
+    const collar = new THREE.Mesh(new THREE.TorusGeometry(0.013, 0.0042, 14, 24), tieMat);
     collar.rotation.y = Math.PI * 0.5;
     collar.castShadow = true;
     grp.add(collar);
@@ -221,19 +221,19 @@ export class VelvetCurtainPanel {
       tPivot.rotation.z = flare;
 
       // Short braided drop cord
-      const cord = new THREE.Mesh(new THREE.CylinderGeometry(0.0034, 0.0034, len * 0.48, 8), tieMat);
+      const cord = new THREE.Mesh(new THREE.CylinderGeometry(0.0034, 0.0034, len * 0.48, 16), tieMat);
       cord.position.y = -len * 0.24;
       cord.castShadow = true;
       tPivot.add(cord);
 
       // Decorative tassel bead
-      const bead = new THREE.Mesh(new THREE.SphereGeometry(0.0085, 10, 8), tieMat);
+      const bead = new THREE.Mesh(new THREE.SphereGeometry(0.0085, 16, 12), tieMat);
       bead.position.y = -len * 0.50;
       bead.castShadow = true;
       tPivot.add(bead);
 
       // Flared fringed tassel skirt
-      const skirt = new THREE.Mesh(new THREE.CylinderGeometry(0.0065, 0.0135, len * 0.46, 12), tieMat);
+      const skirt = new THREE.Mesh(new THREE.CylinderGeometry(0.0065, 0.0135, len * 0.46, 20), tieMat);
       skirt.position.y = -len * 0.76;
       skirt.castShadow = true;
       tPivot.add(skirt);
@@ -283,6 +283,16 @@ export class VelvetCurtainPanel {
     const rSegs = this.tieRadSegs;
     const vertCount = (segs + 1) * (rSegs + 1);
     const positions = new Float32Array(vertCount * 3);
+    const normals = new Float32Array(vertCount * 3);
+    const uvs = new Float32Array(vertCount * 2);
+    for (let i = 0; i <= segs; i++) {
+      const u = (i / segs) * 18.0;
+      for (let j = 0; j <= rSegs; j++) {
+        const idx = i * (rSegs + 1) + j;
+        uvs[idx * 2] = u;
+        uvs[idx * 2 + 1] = (j / rSegs) * 2.0;
+      }
+    }
     const indices = [];
     for (let i = 0; i < segs; i++) {
       for (let j = 0; j < rSegs; j++) {
@@ -290,11 +300,14 @@ export class VelvetCurtainPanel {
         const b = (i + 1) * (rSegs + 1) + j;
         const c = (i + 1) * (rSegs + 1) + (j + 1);
         const d = i * (rSegs + 1) + (j + 1);
-        indices.push(a, b, d, b, c, d);
+        // Outward-facing CCW winding matching exact radial outward normals (norm*cos + binorm*sin)
+        indices.push(a, d, b, b, d, c);
       }
     }
     const geo = new THREE.BufferGeometry();
     geo.setAttribute('position', new THREE.BufferAttribute(positions, 3));
+    geo.setAttribute('normal', new THREE.BufferAttribute(normals, 3));
+    geo.setAttribute('uv', new THREE.BufferAttribute(uvs, 2));
     geo.setIndex(indices);
     return geo;
   }
@@ -441,157 +454,198 @@ export class VelvetCurtainPanel {
   }
 
   /**
-   * Build the braided gold tieback rope + moving side knot & tassels using true physical
-   * unwrap/wrap kinematics around the curtain's open inner edge:
-   *  - Zone 1 (u in [0.00, 0.40]): strictly BEHIND the velvet pleats (hook -> behind inner edge)
-   *  - Zone 2 (u in [0.40, 0.56]): curves cleanly AROUND the open inner edge in empty air (never touches fabric!)
-   *  - Zone 3 (u in [0.56, 1.00]): wraps snugly IN FRONT of the gathered folds (inner edge -> outer side knot)
-   *  - Unused slack (1 - tieBlend) hangs neatly downward beside the outer wall hook (strictly outside outer edge).
-   *
-   * Because the rope feeds & retracts strictly along this path (never linearly interpolating across the curtain),
-   * it is topologically and geometrically IMPOSSIBLE for the rope or knot to pass through the curtain fabric!
+   * Enforce strict 3D outside clearance between every rope centerline point and the live
+   * deformed velvet curtain fabric mesh across ALL states (tied tight, untying, untied hanging, re-tying).
+   */
+  _enforceCurtainClearance(pts, wrapFrac, s, r) {
+    const segs = pts.length - 1;
+    const minClearFront = r + 0.007;
+    const minClearBack = r + 0.009;
+    const minClearSide = r + 0.0065;
+    const yBand = 0.095; // wider than vertical row spacing (~0.076 m) so every adjacent cloth triangle is covered
+    const xWindow = 0.062;
+
+    for (let k = 0; k <= segs; k++) {
+      const p = pts[k];
+      let bandInnerOut = Infinity;
+      let bandOuterOut = -Infinity;
+      let localMaxFrontZ = -Infinity;
+      let localMinBackZ = Infinity;
+      let bandMaxFrontZ = -Infinity;
+      let bandMinBackZ = Infinity;
+
+      for (let j = 0; j < this.rows; j++) {
+        const rowBase = j * this.cols * 3;
+        const rowY0 = this.pos[rowBase + 1];
+        const rowY1 = this.pos[rowBase + this.nx * 3 + 1];
+        const minRowY = Math.min(rowY0, rowY1) - 0.06;
+        const maxRowY = Math.max(rowY0, rowY1) + 0.06;
+        if (p.y < minRowY - yBand || p.y > maxRowY + yBand) continue;
+
+        for (let i = 0; i < this.cols; i++) {
+          const k3 = (j * this.cols + i) * 3;
+          const vy = this.pos[k3 + 1];
+          if (Math.abs(vy - p.y) > yBand) continue;
+          const vx = this.pos[k3];
+          const vz = this.pos[k3 + 2];
+          const vo = vx * s;
+          if (vo < bandInnerOut) bandInnerOut = vo;
+          if (vo > bandOuterOut) bandOuterOut = vo;
+          if (vz > bandMaxFrontZ) bandMaxFrontZ = vz;
+          if (vz < bandMinBackZ) bandMinBackZ = vz;
+          if (Math.abs(vx - p.x) <= xWindow) {
+            if (vz > localMaxFrontZ) localMaxFrontZ = vz;
+            if (vz < localMinBackZ) localMinBackZ = vz;
+          }
+        }
+      }
+
+      if (!Number.isFinite(bandInnerOut)) continue;
+      if (!Number.isFinite(localMaxFrontZ)) localMaxFrontZ = bandMaxFrontZ;
+      if (!Number.isFinite(localMinBackZ)) localMinBackZ = bandMinBackZ;
+
+      const pOut = p.x * s;
+
+      if (wrapFrac <= 0.001) {
+        // Untied hanging loop: strictly outside the outer curtain edge at all times (even mid-swing!)
+        const minOuter = bandOuterOut + minClearSide;
+        if (pOut < minOuter) {
+          p.x = s * minOuter;
+        }
+        continue;
+      }
+
+      const u = (k / segs) * wrapFrac;
+      const phi = u * Math.PI * 2.0;
+
+      // Outer hook clearance zone (near phi = 0 or phi = 2*PI)
+      const nearHook = phi < 0.36 || phi > Math.PI * 2.0 - 0.36;
+      if (nearHook) {
+        const minOuter = bandOuterOut + minClearSide;
+        if (p.z > localMinBackZ - minClearBack && p.z < localMaxFrontZ + minClearFront && pOut < minOuter) {
+          p.x = s * minOuter;
+        }
+        continue;
+      }
+
+      // Inner rounded turnaround zone (near phi = PI)
+      if (Math.abs(phi - Math.PI) < 0.34) {
+        if (p.z > localMinBackZ - minClearBack && p.z < localMaxFrontZ + minClearFront) {
+          const maxInner = bandInnerOut - minClearSide;
+          if (pOut > maxInner) {
+            p.x = s * maxInner;
+          }
+        }
+        continue;
+      }
+
+      // Main front / back wrapping arcs across the curtain width
+      if (pOut >= bandInnerOut - minClearSide && pOut <= bandOuterOut + minClearSide) {
+        if (phi > Math.PI) {
+          const reqFrontZ = localMaxFrontZ + minClearFront;
+          if (p.z < reqFrontZ) p.z = reqFrontZ;
+        } else {
+          const reqBackZ = localMinBackZ - minClearBack;
+          if (p.z > reqBackZ) p.z = reqBackZ;
+        }
+      }
+    }
+  }
+
+  /**
+   * Build the braided gold tieback rope + moving side knot & tassels using a smooth,
+   * round oval/teardrop wrap curve around the gathered velvet waist (no square corners,
+   * 24-segment circular cross-section with exact analytical radial normals, and strict
+   * 3D per-point non-intersection enforcement across every tight, untying, and untied frame).
    */
   _syncTiebackCord(elapsed) {
     const wrapFrac = Math.max(0.0, Math.min(1.0, this.tieBlend));
     const s = this.side;
     const jTie = Math.round(this.tieVt * this.ny);
 
-    // Measure live curtain envelope:
-    //  - innerOut / outerOut strictly at the rope's waist rows [jTie - 1, jTie + 1] so the tied rope hugs the
-    //    narrow cinched hourglass fold snugly with ZERO floating air gap past the inner waist!
-    //  - minBackZ over a slightly wider downward band [jTie - 3, jTie + 1] so hanging tassels behind never clip!
-    const jMinWaist = Math.max(0, jTie - 1);
-    const jMaxWaist = Math.min(this.ny, jTie + 1);
-    const jMinBack = Math.max(0, jTie - 3);
-    const jMaxBack = Math.min(this.ny, jTie + 1);
+    // Measure live curtain envelope across the full waist band [jTie - 2, jTie + 2]
+    const jMinBand = Math.max(0, jTie - 2);
+    const jMaxBand = Math.min(this.ny, jTie + 2);
 
-    const colOut = new Float32Array(this.cols);
-    const colFrontZ = new Float32Array(this.cols);
     let outerOut = -Infinity;
     let innerOutBand = Infinity;
     let maxFrontZ = -Infinity;
     let minBackZ = Infinity;
     const innerOutExact = this.pos[(jTie * this.cols + this.nx) * 3] * s;
+    const innerEdgeZ = this.pos[(jTie * this.cols + this.nx) * 3 + 2];
 
     for (let i = 0; i < this.cols; i++) {
-      let fz = -Infinity;
-      const ox = this.pos[(jTie * this.cols + i) * 3] * s;
-      colOut[i] = ox;
-      for (let j = jMinWaist; j <= jMaxWaist; j++) {
+      for (let j = jMinBand; j <= jMaxBand; j++) {
         const k3 = (j * this.cols + i) * 3;
         const z = this.pos[k3 + 2];
         const o = this.pos[k3] * s;
-        if (z > fz) fz = z;
         if (z > maxFrontZ) maxFrontZ = z;
+        if (z < minBackZ) minBackZ = z;
         if (o > outerOut) outerOut = o;
         if (o < innerOutBand) innerOutBand = o;
-      }
-      colFrontZ[i] = fz;
-      for (let j = jMinBack; j <= jMaxBack; j++) {
-        const k3 = (j * this.cols + i) * 3;
-        const z = this.pos[k3 + 2];
-        if (z < minBackZ) minBackZ = z;
       }
     }
 
     const r = this.tieRadius;
     const hookOut = Math.max(Math.abs(this.hookPos.x), outerOut + r + 0.022);
-    // Keep the rope centered right at row jTie (narrowest pinched waist) so it hugs the fold snugly
-    // without dipping into wider lower rows, and relaxes cleanly while swinging around the open inner edge!
     const tiedTightness = smoothstep(0.72, 1.0, wrapFrac);
     const innerOut = innerOutBand + (innerOutExact - innerOutBand) * tiedTightness;
-    const swingFactor = Math.exp(-Math.pow((wrapFrac - 0.48) / 0.16, 2));
-    const behindZ = Math.min(this.hookPos.z, minBackZ - r - 0.015);
+    const swingFactor = Math.exp(-Math.pow((wrapFrac - 0.50) / 0.16, 2));
+
     const clearInnerOut = innerOut - r - (0.004 + 0.012 * swingFactor);
-    const clearOuterOut = outerOut + 0.007;
-    const frontClearZ = maxFrontZ + r + 0.006;
+    const behindZ = Math.min(this.hookPos.z, minBackZ - r - 0.013);
+    const frontPeakZ = maxFrontZ + r + 0.008;
 
-    // Precompute a conservative sliding-window front envelope across columns so no straight
-    // tube chord between adjacent rope samples can ever clip a pleat crest!
-    const colEnvFrontZ = new Float32Array(this.cols);
-    for (let i = 0; i < this.cols; i++) {
-      let localMax = colFrontZ[i];
-      for (let d = -3; d <= 3; d++) {
-        const ci = Math.min(this.nx, Math.max(0, i + d));
-        if (colFrontZ[ci] > localMax) localMax = colFrontZ[ci];
-      }
-      colEnvFrontZ[i] = localMax;
-    }
-
-    // Natural gravity sag when the front cord loosens off the brass hook (0 when tautly hooked, up to 3.8 cm catenary droop while unwrapping!)
+    // Natural gravity sag when the front cord loosens off the brass hook
     const looseSag = (1.0 - smoothstep(0.88, 1.0, wrapFrac)) * smoothstep(0.10, 0.45, wrapFrac);
 
-    // Sample a point along the non-intersecting physical wrap path u in [0, 1] anchored at the metal wall hook:
-    //  - Zone 1 (0.00..0.38): leaves metal hook saddle -> tucks behind curtain -> behind clearInnerOut
-    //  - Zone 2 (0.38..0.54): curves snugly AROUND the open inner edge right at waist height
-    //  - Zone 3 (0.54..0.90): sweeps snugly across the FRONT of the gathered folds with natural gravity catenary sag
-    //  - Zone 4 (0.90..1.00): clears past outer edge and hooks cleanly back onto the metal wall hook saddle!
+    // Single C-infinity smooth elliptical/teardrop loop around the curtain (phi in [0, 2*PI]):
+    //  - phi = 0 / 2*PI: anchored cleanly in the curved brass wall hook saddle
+    //  - phi in (0, PI): smooth rounded arch curving behind the velvet pleats
+    //  - phi = PI: hugs smoothly around the rounded open inner edge (zero square bracket!)
+    //  - phi in (PI, 2*PI): graceful rounded elliptical arch across the front folds with soft U-catenary dip
+    const cxOut = 0.5 * (clearInnerOut + hookOut);
+    const rxOut = 0.5 * (hookOut - clearInnerOut);
+    const czMid = 0.5 * (behindZ + frontPeakZ);
+    const rzHalf = 0.5 * (frontPeakZ - behindZ);
+    // Keep inner edge turn nestled smoothly at the actual curtain inner edge depth
+    const innerMidZ = Math.min(czMid, innerEdgeZ + 0.004);
+
     const sampleWrapPath = (u) => {
-      if (u <= 0.38) {
-        // Zone 1: metal hook saddle -> backward while strictly outside outerOut -> strictly behind curtain to clearInnerOut
-        const f = u / 0.38;
-        const backDip = smoothstep(0.0, 0.14, f);
-        // Linear arc-length parameterization behind curtain so knot moves at uniform, natural speed (zero burst!)
-        const moveF = Math.max(0.0, Math.min(1.0, (f - 0.14) / 0.78));
-        const out = hookOut + (clearInnerOut - hookOut) * moveF;
-        const y = this.hookPos.y + ((this.yTie - 0.014 * looseSag) - this.hookPos.y) * moveF;
-        const z = this.hookPos.z + (behindZ - this.hookPos.z) * backDip;
-        return new THREE.Vector3(s * out, y, z);
-      }
-      if (u <= 0.54) {
-        // Zone 2: curves snugly AROUND the open inner edge (zero floating loop when tied!)
-        const f = (u - 0.38) / 0.16;
-        const theta = f * Math.PI;
-        const midZ = 0.5 * (behindZ + frontClearZ);
-        const halfDepth = 0.5 * (frontClearZ - behindZ);
-        const out = clearInnerOut - (0.002 + 0.010 * swingFactor) * Math.sin(theta);
-        const y = (this.yTie - 0.014 * looseSag) - (0.002 + 0.008 * looseSag) * Math.sin(theta);
-        const z = midZ - halfDepth * Math.cos(theta);
-        return new THREE.Vector3(s * out, y, z);
-      }
-      if (u <= 0.90) {
-        // Zone 3: sweeps snugly across the FRONT of the gathered folds (clearInnerOut -> clearOuterOut)
-        const f = (u - 0.54) / 0.36; // 0 = inner edge -> 1 = just outside outer curtain edge
-        const colF = (1.0 - f) * this.nx; // nx (inner) -> 0 (outer)
-        const c0 = Math.min(this.nx, Math.max(0, Math.floor(colF)));
-        const c1 = Math.min(this.nx, c0 + 1);
-        const frac = colF - c0;
-        const sampledOut = colOut[c0] + (colOut[c1] - colOut[c0]) * frac;
-        const sampledEnvZ = colEnvFrontZ[c0] + (colEnvFrontZ[c1] - colEnvFrontZ[c0]) * frac;
+      const phi = u * Math.PI * 2.0;
+      const cosP = Math.cos(phi);
+      const sinP = Math.sin(phi);
 
-        const innerBlend = 1.0 - smoothstep(0.0, 0.28, f);
-        const outerBlend = smoothstep(0.84, 1.0, f);
-        const out = sampledOut + (clearInnerOut - sampledOut) * innerBlend + (clearOuterOut - sampledOut) * outerBlend;
+      // True rounded elliptical X-Z cross-section around the cylindrical gathered velvet bundle
+      const out = cxOut + rxOut * cosP;
+      const innerPull = Math.exp(-Math.pow((phi - Math.PI) / 0.55, 2));
+      const localCz = czMid + (innerMidZ - czMid) * innerPull;
+      let z = localCz - rzHalf * sinP;
 
-        const localFrontZ = sampledEnvZ + r + 0.006;
-        const z = Math.max(localFrontZ, frontClearZ - 0.004 * (1.0 - innerBlend));
-        // Graceful gravity droop along the slackening front cord + heavier dip at the unweighted tassel tip!
-        const catenary = (0.006 + 0.032 * looseSag) * Math.sin(f * Math.PI);
-        const tipWeight = 0.022 * looseSag * f;
-        const y = (this.yTie - 0.014 * looseSag) - catenary - tipWeight;
-        return new THREE.Vector3(s * out, y, z);
-      }
-      // Zone 4: strictly OUTSIDE outer curtain edge -> hooks back cleanly onto the metal wall hook saddle!
-      const f = (u - 0.90) / 0.10;
-      const fe = smoothstep(0.0, 1.0, f);
-      const out = clearOuterOut + (hookOut - clearOuterOut) * smoothstep(0.0, 0.72, f);
-      const z = frontClearZ + ((this.hookPos.z + 0.008) - frontClearZ) * smoothstep(0.25, 1.0, f);
-      const startY = this.yTie - 0.036 * looseSag;
-      // Subtle upward lift over the brass finial knob as it hooks/unhooks!
-      const hookHop = 0.010 * Math.sin(f * Math.PI) * (1.0 - tiedTightness);
-      const y = startY + ((this.hookPos.y + 0.004) - startY) * fe + hookHop;
+      // Smoothly bring both rope ends (phi near 0 and 2*PI) right into the brass J-hook saddle!
+      const dHook = Math.min(phi, Math.PI * 2.0 - phi);
+      const hookPull = Math.exp(-Math.pow(dHook / 0.52, 2));
+      const endZTarget = u > 0.5 ? this.hookPos.z + 0.006 : this.hookPos.z;
+      z = z + (endZTarget - z) * hookPull;
+
+      // Graceful rounded catenary U-cradle in elevation (never a stiff horizontal bar!)
+      const cradleDip = (0.015 + 0.036 * looseSag) * Math.pow(Math.sin(phi * 0.5), 1.35);
+      const frontExtra = phi > Math.PI ? (0.006 + 0.016 * looseSag) * Math.sin(phi - Math.PI) : 0.0;
+      const endYTarget = u > 0.5 ? this.hookPos.y + 0.004 : this.hookPos.y;
+      const hookHop = u > 0.88 ? 0.010 * Math.sin(((u - 0.88) / 0.12) * Math.PI) * (1.0 - tiedTightness) : 0.0;
+      const yBody = this.yTie - cradleDip - frontExtra;
+      const y = yBody + (endYTarget - yBody) * hookPull + hookHop;
+
       return new THREE.Vector3(s * out, y, z);
     };
 
-    // Subtle breeze sway + live damped pendulum motion on the hanging loop
+    // Subtle breeze sway + live damped compound pendulum motion on the hanging loop
     const breezeSway = Math.sin(elapsed * 2.0 + this.phaseSeed) * 0.003 * (1.0 - wrapFrac + 0.25 * this.rippleImpulse);
     const segs = this.tieSegs;
     const pts = [];
 
     if (wrapFrac <= 0.001) {
-      // Physically falling & swinging hanging loop straight from the antique-brass wall hook saddle!
-      // Starts continuously at dropLen = 0.012 m (right at hookPos — ZERO jump!) and drops smoothly under gravity
-      // to full 0.180 m length with natural pendulum swing!
+      // Physically descending & swinging hanging loop straight from the antique-brass wall hook saddle
       const dropLen = 0.012 + 0.168 * Math.max(0.0, this.hangDrop);
       const sinSw = Math.sin(this.hangSwing);
       const cosSw = Math.cos(this.hangSwing);
@@ -599,8 +653,7 @@ export class VelvetCurtainPanel {
         const t = k / segs;
         const ang = t * Math.PI * 2.0;
         const down = 0.5 + 0.5 * Math.cos(ang); // 1 at bottom knot -> 0 at metal hook saddle -> 1 at bottom knot
-        const spread = Math.sin(ang) * (0.005 + 0.007 * Math.min(1.0, this.hangDrop));
-        // Rotate hanging cord smoothly by real pendulum angle around the metal wall hook pivot!
+        const spread = Math.sin(ang) * (0.005 + 0.008 * Math.min(1.0, this.hangDrop));
         const localY = -dropLen * down;
         const localX = spread + breezeSway * down;
         const rotX = localX * cosSw - localY * sinSw;
@@ -611,46 +664,63 @@ export class VelvetCurtainPanel {
         pts.push(new THREE.Vector3(px, py, pz));
       }
     } else {
-      // Continuous single braided cord anchored at End A (brass hook saddle, u = 0) and wrapping around the curtain
-      // to End B (the moving knot & weighted twin tassels at u = wrapFrac) — zero stiff vertical stick!
       for (let k = 0; k <= segs; k++) {
         const u = (k / segs) * wrapFrac;
         pts.push(sampleWrapPath(u));
       }
     }
 
+    // Ironclad 3D clearance pass -> 2 gentle curve-smoothing passes -> final exact clearance clamp
+    // Guarantees BOTH a silky-round rope path AND zero fabric crossing in every tight/untied frame!
+    this._enforceCurtainClearance(pts, wrapFrac, s, r);
+    for (let pass = 0; pass < 2; pass++) {
+      const copy = pts.map((pt) => pt.clone());
+      for (let k = 1; k < segs; k++) {
+        pts[k].set(
+          0.25 * copy[k - 1].x + 0.50 * copy[k].x + 0.25 * copy[k + 1].x,
+          0.25 * copy[k - 1].y + 0.50 * copy[k].y + 0.25 * copy[k + 1].y,
+          0.25 * copy[k - 1].z + 0.50 * copy[k].z + 0.25 * copy[k + 1].z
+        );
+      }
+    }
+    this._enforceCurtainClearance(pts, wrapFrac, s, r);
+
     // Place sculpted gold knot & twin tassels smoothly right on the moving free end of the rope (ZERO discontinuity!):
     const endPt = pts[wrapFrac <= 0.001 ? 0 : segs].clone();
-    const backWeight = 1.0 - smoothstep(0.32, 0.42, wrapFrac);
-    const turnWeight = smoothstep(0.34, 0.44, wrapFrac) * (1.0 - smoothstep(0.50, 0.58, wrapFrac));
-    const frontWeight = smoothstep(0.50, 0.60, wrapFrac);
+    const backWeight = 1.0 - smoothstep(0.36, 0.46, wrapFrac);
+    const turnWeight = smoothstep(0.40, 0.48, wrapFrac) * (1.0 - smoothstep(0.52, 0.60, wrapFrac));
+    const frontWeight = smoothstep(0.54, 0.64, wrapFrac);
     if (wrapFrac <= 0.001) {
       endPt.z += 0.004;
+      const minKnotOut = outerOut + 0.018;
+      if (endPt.x * s < minKnotOut) endPt.x = s * minKnotOut;
     } else {
-      endPt.z += -0.008 * backWeight + 0.006 * frontWeight;
+      endPt.z += -0.008 * backWeight + 0.007 * frontWeight;
       endPt.x -= s * (0.008 * turnWeight);
     }
     this.knotGroup.position.copy(endPt);
 
-    // Physical pendulum + inertia sway on the weighted twin tassels!
-    const unwrapVel = (this.tieBlend - this.prevTieBlend);
+    // Physical pendulum + inertia sway on the weighted twin tassels (framerate-independent)!
     const tasselSwing =
       breezeSway * 14.0 +
       this.hangSwing * 0.85 -
-      this.hangSwingVel * 0.06 +
-      unwrapVel * 4.5 * s;
+      this.hangSwingVel * 0.08 +
+      this.tieVel * 0.11 * s;
+    const dropStreamline = 1.0 - 0.32 * Math.min(1.0, Math.max(0.0, this.hangDropVel));
     for (const t of this.tassels) {
-      t.pivot.rotation.z = t.baseFlare + Math.max(-0.52, Math.min(0.52, tasselSwing));
+      t.pivot.rotation.z = t.baseFlare * dropStreamline + Math.max(-0.48, Math.min(0.48, tasselSwing));
     }
 
-    // Rebuild smooth tubular cord geometry using parallel transport frames
+    // Rebuild perfectly circular tubular cord geometry with true Bishop parallel-transport frames
+    // and exact analytical radial unit normals (zero flat facets, zero seam crease, zero frame flips!)
     const posAttr = this.tieGeo.attributes.position;
-    const arr = posAttr.array;
+    const nrmAttr = this.tieGeo.attributes.normal;
+    const posArr = posAttr.array;
+    const nrmArr = nrmAttr.array;
     const rSegs = this.tieRadSegs;
     const tan = new THREE.Vector3();
     const norm = new THREE.Vector3();
     const binorm = new THREE.Vector3();
-    const refUp = new THREE.Vector3(0, 1, 0);
 
     for (let i = 0; i <= segs; i++) {
       const p = pts[i];
@@ -660,25 +730,38 @@ export class VelvetCurtainPanel {
       if (tan.lengthSq() < 1e-10) tan.set(0, -1, 0);
       else tan.normalize();
 
-      if (Math.abs(tan.dot(refUp)) > 0.95) {
-        norm.crossVectors(tan, new THREE.Vector3(0, 0, 1)).normalize();
+      if (i === 0) {
+        const seed = Math.abs(tan.y) > 0.9 ? new THREE.Vector3(0, 0, 1) : new THREE.Vector3(0, 1, 0);
+        norm.crossVectors(tan, seed).normalize();
       } else {
-        norm.crossVectors(tan, refUp).normalize();
+        // Parallel-transport previous normal onto plane perpendicular to new tangent (smooth twist-free frame!)
+        norm.addScaledVector(tan, -norm.dot(tan));
+        if (norm.lengthSq() < 1e-10) {
+          const seed = Math.abs(tan.y) > 0.9 ? new THREE.Vector3(0, 0, 1) : new THREE.Vector3(0, 1, 0);
+          norm.crossVectors(tan, seed);
+        }
+        norm.normalize();
       }
       binorm.crossVectors(tan, norm).normalize();
 
       for (let j = 0; j <= rSegs; j++) {
         const ang = (j / rSegs) * Math.PI * 2.0;
-        const ca = Math.cos(ang) * r;
-        const sa = Math.sin(ang) * r;
+        const ca = Math.cos(ang);
+        const sa = Math.sin(ang);
+        const nx = norm.x * ca + binorm.x * sa;
+        const ny = norm.y * ca + binorm.y * sa;
+        const nz = norm.z * ca + binorm.z * sa;
         const vIdx = (i * (rSegs + 1) + j) * 3;
-        arr[vIdx] = p.x + norm.x * ca + binorm.x * sa;
-        arr[vIdx + 1] = p.y + norm.y * ca + binorm.y * sa;
-        arr[vIdx + 2] = p.z + norm.z * ca + binorm.z * sa;
+        posArr[vIdx] = p.x + nx * r;
+        posArr[vIdx + 1] = p.y + ny * r;
+        posArr[vIdx + 2] = p.z + nz * r;
+        nrmArr[vIdx] = nx;
+        nrmArr[vIdx + 1] = ny;
+        nrmArr[vIdx + 2] = nz;
       }
     }
     posAttr.needsUpdate = true;
-    this.tieGeo.computeVertexNormals();
+    nrmAttr.needsUpdate = true;
     this.lastRopePts = pts; // exposed for exact geometric non-intersection verification
   }
 
@@ -705,10 +788,10 @@ export class VelvetCurtainPanel {
 
     if (this.isClosed) {
       if (this.tieBlend > 0.001) {
-        // Smooth physical unwrap accelerating from rest (tieVel = 0) with velvet-friction drag!
-        // Gentle release off brass finial -> builds natural weighted momentum -> smooth glide behind curtain (~1.4 s)
-        const pullForce = this.tieBlend > 0.88 ? -1.45 : -2.35;
-        const clothDrag = 3.15 * this.tieVel;
+        // Smooth physical unwrap accelerating from rest (tieVel = 0) with realistic velvet-on-braid friction!
+        // Gentle slip off brass finial -> unhurried weighted glide around pleats (~1.85 s)
+        const pullForce = this.tieBlend > 0.85 ? -1.15 : -1.95;
+        const clothDrag = 3.25 * this.tieVel;
         this.tieVel += (pullForce - clothDrag) * step;
         this.tieBlend = Math.max(0.0, this.tieBlend + this.tieVel * step);
         this.hangDrop = 0.0;
@@ -717,34 +800,32 @@ export class VelvetCurtainPanel {
       } else {
         this.tieBlend = 0.0;
         this.tieVel = 0.0;
-        // Release impulse: starts from rest vertically (hangDropVel = 0) with natural side pendulum swing!
+        // Release impulse: continuous zero-jump angle start (hangSwing = 0) with gentle release momentum!
         if (!this.dropImpulseFired) {
           this.dropImpulseFired = true;
           this.hangDrop = 0.0;
-          this.hangDropVel = 0.0; // genuine acceleration from rest!
-          this.hangSwing = -this.side * 0.15;
-          this.hangSwingVel = this.side * 1.15;
+          this.hangDropVel = 0.0;
+          this.hangSwing = 0.0;
+          this.hangSwingVel = this.side * 0.70;
         }
-        // True Newtonian gravity fall from rest + viscous & quadratic air drag + soft taut-cord catch bounce!
-        // Sub-stepped (4x) for crisp, stable taut-cord elasticity:
+        // Physically accurate heavy braided cord descent over the curved brass wall hook:
+        //  - Gravity moderated by capstan hook friction & braided-cord flexural/air drag (~1.30 s smooth drop)
+        //  - Continuous progressive tension take-up as the cord nears full 18 cm length (zero hard bungee cliff!)
+        //  - Soft ~2.5% weighted-tassel cushion settle with zero micro-jitter
         const ropeSub = 4;
         const rh = step / ropeSub;
         for (let k = 0; k < ropeSub; k++) {
-          let ay;
-          if (this.hangDrop < 1.0) {
-            // Free fall under gravity (accelerating smoothly from rest) moderated by cord-on-hook & air drag!
-            const gNorm = 8.2;
-            const airDrag = 1.10 * this.hangDropVel + 0.35 * this.hangDropVel * Math.abs(this.hangDropVel);
-            ay = gNorm - airDrag;
-          } else {
-            // Braided cord pulls taut at full 18 cm extension -> realistic ~8% soft braided-cord catch & gentle settle!
-            ay = -185.0 * (this.hangDrop - 1.0) - 13.5 * this.hangDropVel;
-          }
+          const gEff = 2.55;
+          const drag = 1.55 * this.hangDropVel + 0.55 * this.hangDropVel * Math.abs(this.hangDropVel);
+          const tensionBlend = smoothstep(0.78, 1.0, this.hangDrop);
+          const gravityTerm = (gEff - drag) * (1.0 - tensionBlend);
+          const tautRestore = (-32.0 * (this.hangDrop - 1.0) - 9.2 * this.hangDropVel) * tensionBlend;
+          const ay = gravityTerm + tautRestore;
           this.hangDropVel += ay * rh;
           this.hangDrop = Math.max(0.0, this.hangDrop + this.hangDropVel * rh);
         }
-        // Begin gliding the curtain rings closed once the rope is well into its gravity fall beside the wall hook!
-        if (this.hangDrop > 0.35) {
+        // Begin gliding the curtain rings closed once the rope is smoothly more than halfway down its descent!
+        if (this.hangDrop > 0.55) {
           this.drawBlend = Math.min(1.0, this.drawBlend + step * 0.85);
         }
       }
@@ -753,27 +834,27 @@ export class VelvetCurtainPanel {
       this.drawBlend = Math.max(0.0, this.drawBlend - step * 0.88);
       if (this.drawBlend <= 0.001 && clothGathered) {
         if (this.hangDrop > 0.01) {
-          // Smoothly lift the hanging cord & knot up to the brass hook before feeding behind the curtain
-          this.hangDropVel = Math.max(-2.4, this.hangDropVel - 9.0 * step);
+          // Smoothly lift the heavy braided cord & knot up to the brass hook before feeding behind the curtain
+          this.hangDropVel = Math.max(-1.45, this.hangDropVel - 4.2 * step);
           this.hangDrop = Math.max(0.0, this.hangDrop + this.hangDropVel * step);
         } else {
           this.hangDrop = 0.0;
           this.hangDropVel = 0.0;
-          // Smooth accelerated re-wrap around the curtain back onto the brass wall hook (~1.25 s)
-          const pushForce = this.tieBlend > 0.88 ? 1.55 : 2.55;
-          const clothDrag = 3.10 * this.tieVel;
+          // Smooth accelerated re-wrap around the curtain back onto the brass wall hook (~1.45 s)
+          const pushForce = this.tieBlend > 0.86 ? 1.35 : 2.25;
+          const clothDrag = 3.15 * this.tieVel;
           this.tieVel += (pushForce - clothDrag) * step;
           this.tieBlend = Math.min(1.0, this.tieBlend + this.tieVel * step);
         }
       }
     }
 
-    // Nonlinear gravitational pendulum for the hanging braided cord & weighted tassels: θ'' = -(g/L)*sin(θ) - c*θ'
+    // Stately compound pendulum for the heavy braided cord & weighted twin tassels: θ'' = -(g/L_eff)*sin(θ) - c*θ'
     if (this.tieBlend <= 0.001) {
       const effLenFactor = 0.45 + 0.55 * Math.min(1.0, Math.max(0.1, this.hangDrop));
-      const pendAccel = -(22.0 / effLenFactor) * Math.sin(this.hangSwing) - 2.15 * this.hangSwingVel;
+      const pendAccel = -(10.8 / effLenFactor) * Math.sin(this.hangSwing) - 1.55 * this.hangSwingVel;
       this.hangSwingVel += pendAccel * step;
-      this.hangSwing = Math.max(-0.23, Math.min(0.23, this.hangSwing + this.hangSwingVel * step));
+      this.hangSwing = Math.max(-0.22, Math.min(0.22, this.hangSwing + this.hangSwingVel * step));
     } else {
       this.hangSwing *= Math.exp(-step * 8.0);
       this.hangSwingVel *= Math.exp(-step * 8.0);

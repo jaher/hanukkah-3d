@@ -11,19 +11,20 @@
 
 import * as THREE from 'three';
 import { OrbitControls } from 'three/addons/controls/OrbitControls.js';
-import { GatedAssetLoader } from './asset-loader.js?v=20261130-01';
-import { computeHanukkahNight, getHanukkahSchedule, isShabbatForSelection, resolveHanukkahSeasonYear } from './hanukkah-calendar.js?v=20261130-01';
-import { CandleFlameRig } from './flames.js?v=20261130-01';
-import { createWinterNightExterior } from './winter-window.js?v=20261130-01';
-import { HanukkahMusicPlayer } from './hanukkah-music.js?v=20261130-01';
-import { RoomSoundEffects } from './sfx.js?v=20261130-01';
-import { GeltCoinPhysics } from './coin-physics.js?v=20261130-01';
-import { ChallahClothCover } from './phys-cloth.js?v=20261130-01';
-import { VelvetCurtainPanel } from './curtain-cloth.js?v=20261130-01';
-import { MatchStrikeEffect } from './match-strike.js?v=20261130-01';
-import { MaccabeesStoryBook } from './maccabees-story.js?v=20261130-01';
+import { GatedAssetLoader } from './asset-loader.js?v=20261201-01';
+import { computeHanukkahNight, getHanukkahSchedule, isShabbatForSelection, resolveHanukkahSeasonYear } from './hanukkah-calendar.js?v=20261201-01';
+import { CandleFlameRig } from './flames.js?v=20261201-01';
+import { createWinterNightExterior } from './winter-window.js?v=20261201-01';
+import { HanukkahMusicPlayer } from './hanukkah-music.js?v=20261201-01';
+import { RoomSoundEffects } from './sfx.js?v=20261201-01';
+import { GeltCoinPhysics } from './coin-physics.js?v=20261201-01';
+import { ChallahClothCover } from './phys-cloth.js?v=20261201-01';
+import { VelvetCurtainPanel } from './curtain-cloth.js?v=20261201-01';
+import { MatchStrikeEffect } from './match-strike.js?v=20261201-01';
+import { MaccabeesStoryBook } from './maccabees-story.js?v=20261201-01';
+import { CandleWaxDripSystem } from './wax-drips.js?v=20261201-01';
 
-const ASSET_VERSION = '20261130-01';
+const ASSET_VERSION = '20261201-01';
 const vUrl = (path) => `${path}?v=${ASSET_VERSION}`;
 
 // Exact world heights matching Blender exports (1 unit = 1 meter)
@@ -280,6 +281,7 @@ class HanukkahApp {
     this.renderer = null;
     this.controls = null;
     this.flameRig = null;
+    this.waxDrips = null;
     this.winterExterior = null;
     this.candleMeshes = []; // 1..8 (index 0 = Night 1 rightmost .. index 7 = Night 8 leftmost)
     this.wickMeshes = [];
@@ -794,8 +796,9 @@ class HanukkahApp {
     });
     this.scene.add(hanukkiahRoot);
 
-    // Build Flames Rig & Attach Exact Flame Coordinates from hanukkiah_meta.json
+    // Build Flames Rig & Live Molten Wax Drip System from hanukkiah_meta.json
     this.flameRig = new CandleFlameRig();
+    this.waxDrips = new CandleWaxDripSystem(hanukkiahRoot);
     const meta = assets.json.hanukkiah_meta;
 
     // Shamash candle & flame — ALWAYS LIT!
@@ -811,6 +814,14 @@ class HanukkahApp {
       shCandleObj.material.emissive = new THREE.Color(0xff9b32);
       shCandleObj.material.emissiveIntensity = 0.04;
       this.registerInteractive(shCandleObj, 'candle', { flame: this.shamashFlame, label: 'Shamash (Helper Candle)' });
+      this.waxDrips.addCandle({
+        candleMesh: shCandleObj,
+        flame: this.shamashFlame,
+        cupCenter: meta.shamash.cupCenter,
+        wickTip: meta.shamash.wickTip,
+        isShamash: true,
+        seed: 1.37,
+      });
     }
     const hanBody = hanukkiahRoot.getObjectByName('Hanukkiah_Body');
     if (hanBody) {
@@ -839,6 +850,14 @@ class HanukkahApp {
       this.candleFlames.push(flame);
       if (cMesh) {
         this.registerInteractive(cMesh, 'candle', { flame, label: `Hanukkah Candle #${i + 1}` });
+        this.waxDrips.addCandle({
+          candleMesh: cMesh,
+          flame,
+          cupCenter: cInfo.cupCenter,
+          wickTip: cInfo.wickTip,
+          isShamash: false,
+          seed: 4.2 + i * 7.13,
+        });
       }
     }
 
@@ -2581,6 +2600,9 @@ class HanukkahApp {
 
     this.flameRig.setDarkRoomBoost(off);
     const { shamashFlicker, totalLitEnergy } = this.flameRig.update(elapsed, dt);
+    if (this.waxDrips) {
+      this.waxDrips.update(dt);
+    }
 
     // Compute live X center-of-mass of currently lit Hanukkiah candles so shadows shift accurately by night!
     let litSumX = 0.0;
