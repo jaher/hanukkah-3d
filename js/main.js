@@ -1310,7 +1310,9 @@ class HanukkahApp {
     this.maccabeesStory = new MaccabeesStoryBook({
       version: ASSET_VERSION,
       sfx: this.sfx,
+      onNarrationChange: () => this.syncMusicDucking(),
       onClose: () => {
+        this.syncMusicDucking();
         if (this.preStoryCamState && this.camera && this.controls) {
           this.camLerp = {
             startPos: this.camera.position.clone(),
@@ -2242,8 +2244,20 @@ class HanukkahApp {
     }
   }
 
+  syncMusicDucking() {
+    if (!this.musicPlayer) return;
+    const rebbeTalking = Boolean(this.rebbeSpeechActive || this.sfx?.isRebbeSpeaking?.());
+    const storyTalking = Boolean(this.maccabeesStory?.isNarrating?.());
+    this.musicPlayer.setDucked(rebbeTalking || storyTalking);
+  }
+
   openMaccabeesStory(startScene = 0) {
     if (!this.maccabeesStory || this.maccabeesStory.isOpen) return;
+
+    // Pause Rebbe portrait speech cleanly if active so two voices never overlap
+    if (this.rebbeSpeechActive || this.sfx?.isRebbeSpeaking?.()) {
+      this.stopRebbeSpeech(false);
+    }
 
     // Remember current interior camera pose so closing the storybook glides gently back
     if (this.camera && this.controls) {
@@ -2290,7 +2304,7 @@ class HanukkahApp {
         },
         onEnd: () => {
           this.rebbeSpeechActive = false;
-          this.musicPlayer.setDucked(false);
+          this.syncMusicDucking();
           const stopBtn = document.getElementById('btn-toast-stop');
           if (stopBtn) stopBtn.classList.add('hidden');
           const toast = document.getElementById('dreidel-toast');
@@ -2303,7 +2317,7 @@ class HanukkahApp {
       .then((started) => {
         if (!started && this.rebbeSpeechActive) {
           this.rebbeSpeechActive = false;
-          this.musicPlayer.setDucked(false);
+          this.syncMusicDucking();
           const stopBtn = document.getElementById('btn-toast-stop');
           if (stopBtn) stopBtn.classList.add('hidden');
         }
@@ -2313,7 +2327,7 @@ class HanukkahApp {
   stopRebbeSpeech(showStoppedNote = false) {
     this.rebbeSpeechActive = false;
     this.sfx.stopRebbeSpeech(true);
-    this.musicPlayer.setDucked(false);
+    this.syncMusicDucking();
     const stopBtn = document.getElementById('btn-toast-stop');
     if (stopBtn) stopBtn.classList.add('hidden');
     if (showStoppedNote) {

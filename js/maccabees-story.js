@@ -72,19 +72,67 @@ export const HANUKKAH_STORY_SCENES = [
   },
 ];
 
+const ROMAN_ORDINAL = {
+  I: 'One',
+  II: 'Two',
+  III: 'Three',
+  IV: 'Four',
+  V: 'Five',
+};
+
+function formatSourceForSpeech(source) {
+  return String(source || '')
+    .replace(/\bI\s+Maccabees\b/g, 'First Maccabees')
+    .replace(/\bII\s+Maccabees\b/g, 'Second Maccabees')
+    .replace(/(\d+):(\d+)[–-](\d+)/g, 'chapter $1, verses $2 to $3')
+    .replace(/(\d+):(\d+)/g, 'chapter $1, verse $2')
+    .replace(/(\d+)b\b/g, '$1 b')
+    .replace(/\s*·\s*/g, ', and ');
+}
+
+function scoreEnglishVoice(v) {
+  const name = (v.name || '').toLowerCase();
+  const lang = (v.lang || '').toLowerCase();
+  let score = 0;
+  if (lang.startsWith('en')) score += 100;
+  else return -100;
+  if (lang === 'en-gb' || lang === 'en-us') score += 20;
+  if (/natural|neural|wavenet|studio|premium|enhanced|online/.test(name)) score += 60;
+  if (/daniel|arthur|samantha|aria|guy|ryan|jenny|karen|moira|libby|google uk english male|google us english/.test(name)) score += 45;
+  if (v.localService) score += 8;
+  if (v.default) score += 10;
+  if (/espeak|compact|whisper|trinoids|zarvox|boing|albert|bad news/.test(name)) score -= 80;
+  return score;
+}
+
 export class MaccabeesStoryBook {
-  constructor({ version = '', sfx = null, onOpen = null, onClose = null, onSceneChange = null } = {}) {
+  constructor({ version = '', sfx = null, onOpen = null, onClose = null, onSceneChange = null, onNarrationChange = null } = {}) {
     this.version = version;
     this.sfx = sfx;
     this.onOpen = onOpen;
     this.onClose = onClose;
     this.onSceneChange = onSceneChange;
+    this.onNarrationChange = onNarrationChange;
 
     this.isOpen = false;
     this.currentIndex = 0;
     this.isTransitioning = false;
     this.autoPlaying = false;
     this.autoTimer = null;
+    this.autoAdvanceTimer = null;
+
+    // Built-in Web Speech narration state
+    this.speechSupported = typeof window !== 'undefined' && 'speechSynthesis' in window && typeof window.SpeechSynthesisUtterance !== 'undefined';
+    this.synth = this.speechSupported ? window.speechSynthesis : null;
+    this.availableVoices = [];
+    this.selectedVoiceURI = '';
+    this.voiceMuted = false;
+    this.voiceState = 'idle'; // 'idle' | 'speaking' | 'paused'
+    this.voiceChunkIndex = 0;
+    this.voiceSceneIndex = 0;
+    this._speechSeq = 0;
+    this._speechStartWatchdog = null;
+    this._speechAudioWorking = true;
 
     this.el = {
       backdrop: document.getElementById('story-modal'),
@@ -108,6 +156,11 @@ export class MaccabeesStoryBook {
       btnClose: document.getElementById('story-close'),
       sliderTrack: document.getElementById('story-slider-track'),
       sliderThumb: document.getElementById('story-slider-thumb'),
+      voiceControls: document.getElementById('story-voice-controls'),
+      btnVoicePlay: document.getElementById('story-voice-play'),
+      voicePlayLabel: document.getElementById('story-voice-play-label'),
+      btnVoiceMute: document.getElementById('story-voice-mute'),
+      voiceSelect: document.getElementById('story-voice-select'),
     };
 
     this.embers = [];
@@ -117,8 +170,10 @@ export class MaccabeesStoryBook {
     this.preloaded = false;
     this.imageCache = new Map();
     this._turnSeq = 0;
+    this._initVoices();
     this._bindEvents();
     this._buildPips();
+    this._syncVoiceUI();
   }
 
   _imgUrl(relPath) {
@@ -189,6 +244,12 @@ export class MaccabeesStoryBook {
       }
     });
     this.el.btnAuto?.addEventListener('click', () => this.toggleAutoPlay());
+    this.el.btnVoicePlay?.addEventListener('click', () => this.toggleNarration());
+    this.el.btnVoiceMute?.addEventListener('click', () => this.toggleVoiceMute());
+    this.el.voiceSelect?.addEventListener('change', (e) => {
+      this.setVoice(e.target.value);
+    });
+    window.addEventListener('beforeunload', () => this.stopNarration());
 
     // Clicking outside the leather folio returns cleanly to the room
     this.el.backdrop.addEventListener('click', (e) => {
@@ -267,8 +328,349 @@ export class MaccabeesStoryBook {
         e.preventDefault();
         this.stopAutoPlay();
         this.prev();
+      } else if (e.key === 'm' || e.key === 'M') {
+        if (document.activeElement !== this.el.voiceSelect) {
+          e.preventDefault();
+          this.toggleVoiceMute();
+        }
       }
     });
+  }
+
+  // --- Voice Narration Engine (Web Speech API, synced with Scene Turns & Auto-Play) ---
+
+  _initVoices() {
+    if (!this.speechSupported) {
+      this.el.voiceControls?.classList.add('hidden');
+      return;
+    }
+    const refresh = () => this._populateVoices();
+    refresh();
+    if (typeof this.synth.addEventListener === 'function') {
+      this.synth.addEventListener('voiceschanged', refresh);
+    } else {
+      this.synth.onvoiceschanged = refresh;
+    }
+  }
+
+  _populateVoices() {
+    if (!this.synth) return;
+    const raw = this.synth.getVoices() || [];
+    if (!raw.length) return;
+
+    const english = raw
+      .filter((v) => (v.lang || '').toLowerCase().startsWith('en'))
+      .sort((a, b) => scoreEnglishVoice(b) - scoreEnglishVoice(a));
+    const others = raw
+      .filter((v) => !(v.lang || '').toLowerCase().startsWith('en'))
+      .sort((a, b) => (a.name || '').localeCompare(b.name || ''));
+    this.availableVoices = [...english, ...others];
+
+    const stillPresent = this.availableVoices.some((v) => v.voiceURI === this.selectedVoiceURI);
+    if (!this.selectedVoiceURI || !stillPresent) {
+      const best = english[0] || this.availableVoices[0];
+      this.selectedVoiceURI = best ? best.voiceURI : '';
+    }
+
+    const sel = this.el.voiceSelect;
+    if (!sel) return;
+    sel.innerHTML = '';
+    const listForMenu = english.length ? english : this.availableVoices;
+    for (const v of listForMenu) {
+      const opt = document.createElement('option');
+      opt.value = v.voiceURI;
+      const shortName = (v.name || 'Voice')
+        .replace(/^Microsoft\s+/i, '')
+        .replace(/^Google\s+/i, '')
+        .replace(/\s+Online\s*\(Natural\)/i, '')
+        .replace(/\s*\([^)]+\)\s*$/, '');
+      const region = (v.lang || '').split('-')[1];
+      opt.textContent = region ? `${shortName} (${region.toUpperCase()})` : shortName;
+      if (v.voiceURI === this.selectedVoiceURI) opt.selected = true;
+      sel.appendChild(opt);
+    }
+  }
+
+  _getSelectedVoice() {
+    if (!this.availableVoices.length) this._populateVoices();
+    if (!this.availableVoices.length) return null;
+    return this.availableVoices.find((v) => v.voiceURI === this.selectedVoiceURI) || this.availableVoices[0];
+  }
+
+  _buildSceneChunks(scene) {
+    if (!scene) return [];
+    const ordinal = ROMAN_ORDINAL[scene.roman] || scene.roman;
+    const cleanQuote = String(scene.quote || '').replace(/[“”"]/g, '').trim();
+    const cleanSource = formatSourceForSpeech(scene.source);
+    return [
+      `Scene ${ordinal}. ${scene.title}.`,
+      scene.caption,
+      `${cleanQuote} From ${cleanSource}.`,
+    ].filter(Boolean);
+  }
+
+  isNarrating() {
+    return this.voiceState === 'speaking';
+  }
+
+  getNarrationState() {
+    return {
+      supported: this.speechSupported,
+      state: this.voiceState,
+      muted: this.voiceMuted,
+      selectedVoiceURI: this.selectedVoiceURI,
+      voiceCount: this.availableVoices.length,
+      sceneIndex: this.voiceSceneIndex,
+      chunkIndex: this.voiceChunkIndex,
+      autoPlaying: this.autoPlaying,
+    };
+  }
+
+  setVoice(voiceURI) {
+    this.selectedVoiceURI = voiceURI || '';
+    if (this.el.voiceSelect && this.el.voiceSelect.value !== this.selectedVoiceURI) {
+      this.el.voiceSelect.value = this.selectedVoiceURI;
+    }
+    if (this.isOpen && !this.voiceMuted && this.voiceState === 'speaking') {
+      this.speakScene(this.currentIndex, this.voiceChunkIndex);
+    }
+  }
+
+  toggleVoiceMute() {
+    this.setVoiceMuted(!this.voiceMuted);
+  }
+
+  setVoiceMuted(muted) {
+    this.voiceMuted = Boolean(muted);
+    if (this.voiceMuted) {
+      this.stopNarration();
+      if (this.autoPlaying) {
+        this._scheduleTimedAutoPlay();
+      }
+    } else if (this.isOpen) {
+      this._clearTimedAutoPlay();
+      this.speakScene(this.currentIndex, 0);
+    }
+    this._syncVoiceUI();
+  }
+
+  toggleNarration() {
+    if (!this.speechSupported) return;
+    if (this.voiceMuted) {
+      this.setVoiceMuted(false);
+      return;
+    }
+    if (this.voiceState === 'speaking') {
+      this.pauseNarration();
+    } else if (this.voiceState === 'paused') {
+      this.resumeNarration();
+    } else {
+      this.speakScene(this.currentIndex, 0);
+    }
+  }
+
+  pauseNarration() {
+    if (!this.speechSupported || this.voiceState !== 'speaking') return;
+    this._speechSeq++;
+    this._clearSpeechTimers();
+    try {
+      this.synth.cancel();
+    } catch {
+      // Ignore browser cancel errors
+    }
+    this.voiceState = 'paused';
+    this._syncVoiceUI();
+    this.onNarrationChange?.(false);
+  }
+
+  resumeNarration() {
+    if (!this.speechSupported || this.voiceMuted || !this.isOpen) return;
+    const startChunk = this.voiceSceneIndex === this.currentIndex ? this.voiceChunkIndex : 0;
+    this.speakScene(this.currentIndex, startChunk);
+  }
+
+  stopNarration() {
+    this._speechSeq++;
+    this._clearSpeechTimers();
+    if (this.synth) {
+      try {
+        this.synth.cancel();
+      } catch {
+        // Ignore
+      }
+    }
+    const wasSpeaking = this.voiceState === 'speaking';
+    this.voiceState = 'idle';
+    this.voiceChunkIndex = 0;
+    this._syncVoiceUI();
+    if (wasSpeaking) {
+      this.onNarrationChange?.(false);
+    }
+  }
+
+  speakScene(idx = this.currentIndex, startChunk = 0) {
+    if (!this.speechSupported || this.voiceMuted || !this.isOpen) return false;
+    const scene = HANUKKAH_STORY_SCENES[idx];
+    if (!scene) return false;
+    const chunks = this._buildSceneChunks(scene);
+    if (!chunks.length) return false;
+
+    const seq = ++this._speechSeq;
+    this._clearSpeechTimers();
+    try {
+      this.synth.cancel();
+    } catch {
+      // Ignore
+    }
+
+    this.voiceSceneIndex = idx;
+    this.voiceChunkIndex = Math.max(0, Math.min(chunks.length - 1, startChunk));
+    this.voiceState = 'speaking';
+    this._syncVoiceUI();
+    this.onNarrationChange?.(true);
+
+    const speakChunk = (chunkIdx) => {
+      if (seq !== this._speechSeq || !this.isOpen || this.voiceMuted || this.voiceState !== 'speaking') return;
+      if (chunkIdx >= chunks.length) {
+        this.voiceState = 'idle';
+        this.voiceChunkIndex = 0;
+        this._syncVoiceUI();
+        this.onNarrationChange?.(false);
+        this._onSceneNarrationComplete(seq);
+        return;
+      }
+
+      this.voiceChunkIndex = chunkIdx;
+      const utt = new window.SpeechSynthesisUtterance(chunks[chunkIdx]);
+      const voice = this._getSelectedVoice();
+      if (voice) {
+        utt.voice = voice;
+        utt.lang = voice.lang || 'en-US';
+      } else {
+        utt.lang = 'en-US';
+      }
+      utt.rate = 0.94;
+      utt.pitch = 0.98;
+      utt.volume = 1.0;
+
+      let started = false;
+      this._speechStartWatchdog = window.setTimeout(() => {
+        if (seq !== this._speechSeq || started) return;
+        // Environment without active speech backend (e.g. headless browser) -> keep Auto-Play flowing cleanly!
+        this._speechAudioWorking = false;
+        this.voiceState = 'idle';
+        this._syncVoiceUI();
+        this.onNarrationChange?.(false);
+        if (this.autoPlaying) {
+          this._scheduleTimedAutoPlay();
+        }
+      }, 2400);
+
+      utt.onstart = () => {
+        if (seq !== this._speechSeq) return;
+        started = true;
+        this._speechAudioWorking = true;
+        if (this._speechStartWatchdog) {
+          clearTimeout(this._speechStartWatchdog);
+          this._speechStartWatchdog = null;
+        }
+      };
+
+      utt.onend = () => {
+        if (seq !== this._speechSeq) return;
+        if (this._speechStartWatchdog) {
+          clearTimeout(this._speechStartWatchdog);
+          this._speechStartWatchdog = null;
+        }
+        speakChunk(chunkIdx + 1);
+      };
+
+      utt.onerror = (ev) => {
+        if (seq !== this._speechSeq) return;
+        if (this._speechStartWatchdog) {
+          clearTimeout(this._speechStartWatchdog);
+          this._speechStartWatchdog = null;
+        }
+        const errCode = ev?.error || '';
+        if (errCode === 'interrupted' || errCode === 'canceled') return;
+        this.voiceState = 'idle';
+        this._syncVoiceUI();
+        this.onNarrationChange?.(false);
+        if (this.autoPlaying) {
+          this._scheduleTimedAutoPlay();
+        }
+      };
+
+      try {
+        this.synth.speak(utt);
+      } catch {
+        this.voiceState = 'idle';
+        this._syncVoiceUI();
+        this.onNarrationChange?.(false);
+        if (this.autoPlaying) {
+          this._scheduleTimedAutoPlay();
+        }
+      }
+    };
+
+    speakChunk(this.voiceChunkIndex);
+    return true;
+  }
+
+  _onSceneNarrationComplete(seq) {
+    if (!this.autoPlaying || !this.isOpen || seq !== this._speechSeq) return;
+    if (this.currentIndex < HANUKKAH_STORY_SCENES.length - 1) {
+      this.autoAdvanceTimer = window.setTimeout(() => {
+        this.autoAdvanceTimer = null;
+        if (!this.autoPlaying || !this.isOpen) return;
+        this.goTo(this.currentIndex + 1, 1);
+      }, 1050);
+    } else {
+      this.stopAutoPlay();
+    }
+  }
+
+  _clearSpeechTimers() {
+    if (this._speechStartWatchdog) {
+      clearTimeout(this._speechStartWatchdog);
+      this._speechStartWatchdog = null;
+    }
+    if (this.autoAdvanceTimer) {
+      clearTimeout(this.autoAdvanceTimer);
+      this.autoAdvanceTimer = null;
+    }
+  }
+
+  _syncVoiceUI() {
+    if (!this.speechSupported) return;
+    const isSpeaking = this.voiceState === 'speaking';
+    const isPaused = this.voiceState === 'paused';
+
+    if (this.el.btnVoicePlay) {
+      this.el.btnVoicePlay.classList.toggle('speaking', isSpeaking);
+      this.el.btnVoicePlay.classList.toggle('muted', this.voiceMuted);
+      this.el.btnVoicePlay.setAttribute('aria-pressed', String(isSpeaking));
+    }
+    if (this.el.voicePlayLabel) {
+      if (this.voiceMuted) {
+        this.el.voicePlayLabel.textContent = 'Voice Off';
+      } else if (isSpeaking) {
+        this.el.voicePlayLabel.textContent = 'Pause Voice';
+      } else if (isPaused) {
+        this.el.voicePlayLabel.textContent = 'Resume';
+      } else {
+        this.el.voicePlayLabel.textContent = 'Listen';
+      }
+    }
+    if (this.el.btnVoiceMute) {
+      this.el.btnVoiceMute.classList.toggle('muted', this.voiceMuted);
+      this.el.btnVoiceMute.innerHTML = this.voiceMuted
+        ? '<svg viewBox="0 0 24 24" width="14" height="14" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><polygon points="11 5 6 9 2 9 2 15 6 15 11 19 11 5" fill="currentColor" stroke="none"></polygon><line x1="22" y1="9" x2="16" y2="15"></line><line x1="16" y1="9" x2="22" y2="15"></line></svg>'
+        : '<svg viewBox="0 0 24 24" width="14" height="14" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><polygon points="11 5 6 9 2 9 2 15 6 15 11 19 11 5" fill="currentColor" stroke="none"></polygon><path d="M15.5 8.5a5 5 0 0 1 0 7"></path><path d="M18.8 5.8a9 9 0 0 1 0 12.4"></path></svg>';
+      this.el.btnVoiceMute.setAttribute('aria-pressed', String(this.voiceMuted));
+      this.el.btnVoiceMute.setAttribute('aria-label', this.voiceMuted ? 'Unmute narration voice' : 'Mute narration voice');
+      this.el.btnVoiceMute.title = this.voiceMuted ? 'Unmute narration voice (M)' : 'Mute narration voice (M)';
+    }
   }
 
   open(startIndex = 0) {
@@ -296,6 +698,11 @@ export class MaccabeesStoryBook {
     this.sfx?.playClothRustle?.();
     this.sfx?.playChime?.(587.3);
     this._startEmbers();
+    if (!this.voiceMuted && this.speechSupported) {
+      this.speakScene(this.currentIndex, 0);
+    } else {
+      this._syncVoiceUI();
+    }
     this.onOpen?.(this.currentIndex);
   }
 
@@ -309,6 +716,7 @@ export class MaccabeesStoryBook {
     this.el.pageRight?.classList.remove('content-swapping-next', 'content-swapping-prev');
     this.isOpen = false;
     this.stopAutoPlay();
+    this.stopNarration();
     this._stopEmbers();
     this.el.backdrop.classList.remove('open');
     this.sfx?.playClothRustle?.();
@@ -351,6 +759,9 @@ export class MaccabeesStoryBook {
     const nextScene = HANUKKAH_STORY_SCENES[target];
     const readyPromise = nextScene ? this._ensureImageDecoded(nextScene.image) : Promise.resolve();
     const fadeCls = dir >= 0 ? 'content-swapping-next' : 'content-swapping-prev';
+
+    // Stop previous scene's voice cleanly before turning the page
+    this.stopNarration();
 
     this.isTransitioning = true;
     // Fade ONLY the inner painting & text nodes — outer folio, leather frame, parchment spread & gutter stay dead still!
@@ -421,9 +832,26 @@ export class MaccabeesStoryBook {
   startAutoPlay(intervalMs = 5600) {
     this.stopAutoPlay();
     this.autoPlaying = true;
+    this._autoIntervalMs = intervalMs;
     this._syncAutoBtn();
+
+    if (this.speechSupported && !this.voiceMuted) {
+      // Advance each page naturally after narration completes!
+      if (this.voiceState === 'paused') {
+        this.resumeNarration();
+      } else if (this.voiceState !== 'speaking') {
+        this.speakScene(this.currentIndex, 0);
+      }
+    } else {
+      this._scheduleTimedAutoPlay();
+    }
+  }
+
+  _scheduleTimedAutoPlay() {
+    this._clearTimedAutoPlay();
+    const intervalMs = this._autoIntervalMs || 5600;
     this.autoTimer = window.setInterval(() => {
-      if (!this.isOpen) {
+      if (!this.isOpen || !this.autoPlaying) {
         this.stopAutoPlay();
         return;
       }
@@ -435,11 +863,19 @@ export class MaccabeesStoryBook {
     }, intervalMs);
   }
 
-  stopAutoPlay() {
-    this.autoPlaying = false;
+  _clearTimedAutoPlay() {
     if (this.autoTimer) {
       clearInterval(this.autoTimer);
       this.autoTimer = null;
+    }
+  }
+
+  stopAutoPlay() {
+    this.autoPlaying = false;
+    this._clearTimedAutoPlay();
+    if (this.autoAdvanceTimer) {
+      clearTimeout(this.autoAdvanceTimer);
+      this.autoAdvanceTimer = null;
     }
     this._syncAutoBtn();
   }
@@ -494,6 +930,9 @@ export class MaccabeesStoryBook {
     }
     requestAnimationFrame(() => this._syncScrollSlider());
     if (!immediate) {
+      if (!this.voiceMuted && this.speechSupported) {
+        this.speakScene(idx, 0);
+      }
       this.onSceneChange?.(idx, s);
     }
   }
