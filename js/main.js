@@ -11,20 +11,20 @@
 
 import * as THREE from 'three';
 import { OrbitControls } from 'three/addons/controls/OrbitControls.js';
-import { GatedAssetLoader } from './asset-loader.js?v=20261201-04';
-import { computeHanukkahNight, getHanukkahSchedule, isShabbatForSelection, resolveHanukkahSeasonYear } from './hanukkah-calendar.js?v=20261201-04';
-import { CandleFlameRig } from './flames.js?v=20261201-04';
-import { createWinterNightExterior } from './winter-window.js?v=20261201-04';
-import { HanukkahMusicPlayer } from './hanukkah-music.js?v=20261201-04';
-import { RoomSoundEffects } from './sfx.js?v=20261201-04';
-import { GeltCoinPhysics } from './coin-physics.js?v=20261201-04';
-import { ChallahClothCover } from './phys-cloth.js?v=20261201-04';
-import { VelvetCurtainPanel } from './curtain-cloth.js?v=20261201-04';
-import { MatchStrikeEffect } from './match-strike.js?v=20261201-04';
-import { MaccabeesStoryBook } from './maccabees-story.js?v=20261201-04';
-import { CandleWaxDripSystem } from './wax-drips.js?v=20261201-04';
+import { GatedAssetLoader } from './asset-loader.js?v=20261201-05';
+import { computeHanukkahNight, getHanukkahSchedule, isShabbatForSelection, resolveHanukkahSeasonYear } from './hanukkah-calendar.js?v=20261201-05';
+import { CandleFlameRig } from './flames.js?v=20261201-05';
+import { createWinterNightExterior } from './winter-window.js?v=20261201-05';
+import { HanukkahMusicPlayer } from './hanukkah-music.js?v=20261201-05';
+import { RoomSoundEffects } from './sfx.js?v=20261201-05';
+import { GeltCoinPhysics } from './coin-physics.js?v=20261201-05';
+import { ChallahClothCover } from './phys-cloth.js?v=20261201-05';
+import { VelvetCurtainPanel } from './curtain-cloth.js?v=20261201-05';
+import { MatchStrikeEffect } from './match-strike.js?v=20261201-05';
+import { MaccabeesStoryBook } from './maccabees-story.js?v=20261201-05';
+import { CandleWaxDripSystem } from './wax-drips.js?v=20261201-05';
 
-const ASSET_VERSION = '20261201-04';
+const ASSET_VERSION = '20261201-05';
 const vUrl = (path) => `${path}?v=${ASSET_VERSION}`;
 
 // Exact world heights matching Blender exports (1 unit = 1 meter)

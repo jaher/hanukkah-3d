@@ -11,6 +11,7 @@ export const HANUKKAH_STORY_SCENES = [
     title: 'The Decree of Antiochus IV',
     hebrew: 'גזירות אנטיוכוס וחילול המקדש',
     image: 'assets/textures/story/scene1_antiochus.jpg',
+    audio: 'assets/audio/narration/scene1.mp3',
     caption:
       'King Antiochus IV Epiphanes of the Seleucid Empire marches into Jerusalem, desecrates the Holy Temple, and issues royal decrees banning Torah study, Shabbat, and Jewish observance.',
     quote: '“The king sent letters by messengers to Jerusalem and the towns of Judah, forbidding burnt offerings, sacrifices, and the keeping of the Sabbath.”',
@@ -24,6 +25,7 @@ export const HANUKKAH_STORY_SCENES = [
     title: 'Mattathias & His Sons Refuse',
     hebrew: 'מתתיהו ובניו במודיעין',
     image: 'assets/textures/story/scene2_mattathias.jpg',
+    audio: 'assets/audio/narration/scene2.mp3',
     caption:
       'In the Judean hills of Modi’in, the elder priest Mattathias refuses the king’s decree to bow to idols. Rallying his five sons beneath the olive trees, he raises the call to defend the Torah and flee to the hills.',
     quote: '“Let every one who is zealous for the Law and supports the covenant come out with me!”',
@@ -37,6 +39,7 @@ export const HANUKKAH_STORY_SCENES = [
     title: 'Judah Maccabee & the Victory',
     hebrew: 'יהודה המכבי — מעטים ביד רבים',
     image: 'assets/textures/story/scene3_judah_maccabee.jpg',
+    audio: 'assets/audio/narration/scene3.mp3',
     caption:
       'Guided by Judah “the Hammer” (HaMaccabi), the small band of faithful defenders outmaneuvers the vast Seleucid armies and war elephants across the mountain passes of Beth Horon and Emmaus, marching home to recapture Jerusalem.',
     quote: '“Victory in battle does not depend on the size of an army, for strength comes from Heaven.”',
@@ -50,6 +53,7 @@ export const HANUKKAH_STORY_SCENES = [
     title: 'Cleansing & Rededicating the Temple',
     hebrew: 'טיהור המקדש וחנוכת המזבח',
     image: 'assets/textures/story/scene4_temple_cleansing.jpg',
+    audio: 'assets/audio/narration/scene4.mp3',
     caption:
       'Finding the sanctuary desolate, the Maccabees cleanse the courtyard, build a new altar of whole unhewn stones, forge a new seven-branched golden Menorah, and rededicate the House of God — Hanukkah, the Dedication.',
     quote: '“Early in the morning on the twenty-fifth day of the ninth month, Kislev, they offered sacrifice on the new altar of burnt offering.”',
@@ -63,6 +67,7 @@ export const HANUKKAH_STORY_SCENES = [
     title: 'The Miracle of the Cruse of Oil',
     hebrew: 'נס פך השמן — שמונת ימי החנוכה',
     image: 'assets/textures/story/scene5_oil_miracle.jpg',
+    audio: 'assets/audio/narration/scene5.mp3',
     caption:
       'Searching the sanctuary, they find only a single small cruse of pure olive oil bearing the unbroken seal of the High Priest — enough for just one day. Miraculously, the Temple Menorah burns brightly for eight full days, inspiring the eight nights of Hanukkah for all generations.',
     quote: '“A miracle occurred with it, and they lit from it for eight days. The next year, they established these days as a festival of praise and thanksgiving.”',
@@ -72,38 +77,7 @@ export const HANUKKAH_STORY_SCENES = [
   },
 ];
 
-const ROMAN_ORDINAL = {
-  I: 'One',
-  II: 'Two',
-  III: 'Three',
-  IV: 'Four',
-  V: 'Five',
-};
-
-function formatSourceForSpeech(source) {
-  return String(source || '')
-    .replace(/\bI\s+Maccabees\b/g, 'First Maccabees')
-    .replace(/\bII\s+Maccabees\b/g, 'Second Maccabees')
-    .replace(/(\d+):(\d+)[–-](\d+)/g, 'chapter $1, verses $2 to $3')
-    .replace(/(\d+):(\d+)/g, 'chapter $1, verse $2')
-    .replace(/(\d+)b\b/g, '$1 b')
-    .replace(/\s*·\s*/g, ', and ');
-}
-
-function scoreEnglishVoice(v) {
-  const name = (v.name || '').toLowerCase();
-  const lang = (v.lang || '').toLowerCase();
-  let score = 0;
-  if (lang.startsWith('en')) score += 100;
-  else return -100;
-  if (lang === 'en-gb' || lang === 'en-us') score += 20;
-  if (/natural|neural|wavenet|studio|premium|enhanced|online/.test(name)) score += 60;
-  if (/daniel|arthur|samantha|aria|guy|ryan|jenny|karen|moira|libby|google uk english male|google us english/.test(name)) score += 45;
-  if (v.localService) score += 8;
-  if (v.default) score += 10;
-  if (/espeak|compact|whisper|trinoids|zarvox|boing|albert|bad news/.test(name)) score -= 80;
-  return score;
-}
+// Narration is pre-recorded audio (one MP3 per scene); no speech synthesis.
 
 export class MaccabeesStoryBook {
   constructor({ version = '', sfx = null, onOpen = null, onClose = null, onSceneChange = null, onNarrationChange = null } = {}) {
@@ -121,11 +95,16 @@ export class MaccabeesStoryBook {
     this.autoTimer = null;
     this.autoAdvanceTimer = null;
 
-    // Built-in Web Speech narration state
-    this.speechSupported = typeof window !== 'undefined' && 'speechSynthesis' in window && typeof window.SpeechSynthesisUtterance !== 'undefined';
-    this.synth = this.speechSupported ? window.speechSynthesis : null;
-    this.availableVoices = [];
-    this.selectedVoiceURI = '';
+    // Pre-recorded narration audio (Helio voice, generated locally; one MP3 per scene)
+    this.audioSupported = typeof window !== 'undefined' && typeof window.Audio !== 'undefined';
+    this.audio = this.audioSupported ? new window.Audio() : null;
+    if (this.audio) {
+      this.audio.preload = 'auto';
+      this.audio.addEventListener('playing', () => this._onAudioPlaying());
+      this.audio.addEventListener('ended', () => this._onAudioEnded());
+      this.audio.addEventListener('error', () => this._onAudioError());
+    }
+    this._audioCache = new Map();
     this.voiceMuted = false;
     this.voiceState = 'idle'; // 'idle' | 'speaking' | 'paused'
     this.voiceChunkIndex = 0;
@@ -133,6 +112,7 @@ export class MaccabeesStoryBook {
     this._speechSeq = 0;
     this._speechStartWatchdog = null;
     this._speechAudioWorking = true;
+    this._audioStarted = false;
 
     this.el = {
       backdrop: document.getElementById('story-modal'),
@@ -160,7 +140,6 @@ export class MaccabeesStoryBook {
       btnVoicePlay: document.getElementById('story-voice-play'),
       voicePlayLabel: document.getElementById('story-voice-play-label'),
       btnVoiceMute: document.getElementById('story-voice-mute'),
-      voiceSelect: document.getElementById('story-voice-select'),
     };
 
     this.embers = [];
@@ -170,7 +149,6 @@ export class MaccabeesStoryBook {
     this.preloaded = false;
     this.imageCache = new Map();
     this._turnSeq = 0;
-    this._initVoices();
     this._bindEvents();
     this._buildPips();
     this._syncVoiceUI();
@@ -246,9 +224,6 @@ export class MaccabeesStoryBook {
     this.el.btnAuto?.addEventListener('click', () => this.toggleAutoPlay());
     this.el.btnVoicePlay?.addEventListener('click', () => this.toggleNarration());
     this.el.btnVoiceMute?.addEventListener('click', () => this.toggleVoiceMute());
-    this.el.voiceSelect?.addEventListener('change', (e) => {
-      this.setVoice(e.target.value);
-    });
     window.addEventListener('beforeunload', () => this.stopNarration());
 
     // Clicking outside the leather folio returns cleanly to the room
@@ -329,84 +304,88 @@ export class MaccabeesStoryBook {
         this.stopAutoPlay();
         this.prev();
       } else if (e.key === 'm' || e.key === 'M') {
-        if (document.activeElement !== this.el.voiceSelect) {
-          e.preventDefault();
-          this.toggleVoiceMute();
-        }
+        e.preventDefault();
+        this.toggleVoiceMute();
       }
     });
   }
 
-  // --- Voice Narration Engine (Web Speech API, synced with Scene Turns & Auto-Play) ---
+  // --- Voice Narration Engine (pre-recorded MP3 per scene, synced with Scene Turns & Auto-Play) ---
 
-  _initVoices() {
-    if (!this.speechSupported) {
-      this.el.voiceControls?.classList.add('hidden');
-      return;
+  _ensureAudioPreloaded(relPath) {
+    if (!this.audioSupported || !relPath) return;
+    const url = this._imgUrl(relPath);
+    if (this._audioCache.has(url)) return;
+    const a = new window.Audio();
+    a.preload = 'auto';
+    a.src = url;
+    try {
+      a.load();
+    } catch {
+      // Ignore preload errors; playback will surface them
     }
-    const refresh = () => this._populateVoices();
-    refresh();
-    if (typeof this.synth.addEventListener === 'function') {
-      this.synth.addEventListener('voiceschanged', refresh);
-    } else {
-      this.synth.onvoiceschanged = refresh;
+    this._audioCache.set(url, a);
+  }
+
+  _preloadNarration() {
+    for (const s of HANUKKAH_STORY_SCENES) {
+      this._ensureAudioPreloaded(s.audio);
     }
   }
 
-  _populateVoices() {
-    if (!this.synth) return;
-    const raw = this.synth.getVoices() || [];
-    if (!raw.length) return;
-
-    const english = raw
-      .filter((v) => (v.lang || '').toLowerCase().startsWith('en'))
-      .sort((a, b) => scoreEnglishVoice(b) - scoreEnglishVoice(a));
-    const others = raw
-      .filter((v) => !(v.lang || '').toLowerCase().startsWith('en'))
-      .sort((a, b) => (a.name || '').localeCompare(b.name || ''));
-    this.availableVoices = [...english, ...others];
-
-    const stillPresent = this.availableVoices.some((v) => v.voiceURI === this.selectedVoiceURI);
-    if (!this.selectedVoiceURI || !stillPresent) {
-      const best = english[0] || this.availableVoices[0];
-      this.selectedVoiceURI = best ? best.voiceURI : '';
-    }
-
-    const sel = this.el.voiceSelect;
-    if (!sel) return;
-    sel.innerHTML = '';
-    const listForMenu = english.length ? english : this.availableVoices;
-    for (const v of listForMenu) {
-      const opt = document.createElement('option');
-      opt.value = v.voiceURI;
-      const shortName = (v.name || 'Voice')
-        .replace(/^Microsoft\s+/i, '')
-        .replace(/^Google\s+/i, '')
-        .replace(/\s+Online\s*\(Natural\)/i, '')
-        .replace(/\s*\([^)]+\)\s*$/, '');
-      const region = (v.lang || '').split('-')[1];
-      opt.textContent = region ? `${shortName} (${region.toUpperCase()})` : shortName;
-      if (v.voiceURI === this.selectedVoiceURI) opt.selected = true;
-      sel.appendChild(opt);
+  _onAudioPlaying() {
+    this._audioStarted = true;
+    this._speechAudioWorking = true;
+    if (this._speechStartWatchdog) {
+      clearTimeout(this._speechStartWatchdog);
+      this._speechStartWatchdog = null;
     }
   }
 
-  _getSelectedVoice() {
-    if (!this.availableVoices.length) this._populateVoices();
-    if (!this.availableVoices.length) return null;
-    return this.availableVoices.find((v) => v.voiceURI === this.selectedVoiceURI) || this.availableVoices[0];
+  _onAudioEnded() {
+    if (!this.isOpen || this.voiceState !== 'speaking') return;
+    if (this._speechStartWatchdog) {
+      clearTimeout(this._speechStartWatchdog);
+      this._speechStartWatchdog = null;
+    }
+    const seq = this._speechSeq;
+    this.voiceState = 'idle';
+    this.voiceChunkIndex = 0;
+    this._syncVoiceUI();
+    this.onNarrationChange?.(false);
+    this._onSceneNarrationComplete(seq);
   }
 
-  _buildSceneChunks(scene) {
-    if (!scene) return [];
-    const ordinal = ROMAN_ORDINAL[scene.roman] || scene.roman;
-    const cleanQuote = String(scene.quote || '').replace(/[“”"]/g, '').trim();
-    const cleanSource = formatSourceForSpeech(scene.source);
-    return [
-      `Scene ${ordinal}. ${scene.title}.`,
-      scene.caption,
-      `${cleanQuote} From ${cleanSource}.`,
-    ].filter(Boolean);
+  _onAudioError() {
+    if (!this.isOpen || this.voiceState !== 'speaking') return;
+    if (this._speechStartWatchdog) {
+      clearTimeout(this._speechStartWatchdog);
+      this._speechStartWatchdog = null;
+    }
+    // Audio file failed to load/play (e.g. missing file) -> keep Auto-Play flowing on its timer
+    this._speechAudioWorking = false;
+    this.voiceState = 'idle';
+    this._syncVoiceUI();
+    this.onNarrationChange?.(false);
+    if (this.autoPlaying) {
+      this._scheduleTimedAutoPlay();
+    }
+  }
+
+  _armAudioWatchdog(seq) {
+    if (this._speechStartWatchdog) clearTimeout(this._speechStartWatchdog);
+    this._audioStarted = false;
+    this._speechStartWatchdog = window.setTimeout(() => {
+      if (seq !== this._speechSeq || this._audioStarted) return;
+      // Environment without working audio playback (e.g. headless browser) -> keep Auto-Play flowing cleanly!
+      this._speechAudioWorking = false;
+      this.voiceState = 'idle';
+      this._syncVoiceUI();
+      this.onNarrationChange?.(false);
+      if (this.autoPlaying) {
+        this._scheduleTimedAutoPlay();
+      }
+    }, 3000);
   }
 
   isNarrating() {
@@ -415,25 +394,15 @@ export class MaccabeesStoryBook {
 
   getNarrationState() {
     return {
-      supported: this.speechSupported,
+      supported: this.audioSupported,
       state: this.voiceState,
       muted: this.voiceMuted,
-      selectedVoiceURI: this.selectedVoiceURI,
-      voiceCount: this.availableVoices.length,
+      selectedVoiceURI: '',
+      voiceCount: 0,
       sceneIndex: this.voiceSceneIndex,
       chunkIndex: this.voiceChunkIndex,
       autoPlaying: this.autoPlaying,
     };
-  }
-
-  setVoice(voiceURI) {
-    this.selectedVoiceURI = voiceURI || '';
-    if (this.el.voiceSelect && this.el.voiceSelect.value !== this.selectedVoiceURI) {
-      this.el.voiceSelect.value = this.selectedVoiceURI;
-    }
-    if (this.isOpen && !this.voiceMuted && this.voiceState === 'speaking') {
-      this.speakScene(this.currentIndex, this.voiceChunkIndex);
-    }
   }
 
   toggleVoiceMute() {
@@ -455,7 +424,7 @@ export class MaccabeesStoryBook {
   }
 
   toggleNarration() {
-    if (!this.speechSupported) return;
+    if (!this.audioSupported) return;
     if (this.voiceMuted) {
       this.setVoiceMuted(false);
       return;
@@ -470,13 +439,13 @@ export class MaccabeesStoryBook {
   }
 
   pauseNarration() {
-    if (!this.speechSupported || this.voiceState !== 'speaking') return;
+    if (!this.audioSupported || this.voiceState !== 'speaking') return;
     this._speechSeq++;
     this._clearSpeechTimers();
     try {
-      this.synth.cancel();
+      this.audio.pause();
     } catch {
-      // Ignore browser cancel errors
+      // Ignore browser pause errors
     }
     this.voiceState = 'paused';
     this._syncVoiceUI();
@@ -484,17 +453,36 @@ export class MaccabeesStoryBook {
   }
 
   resumeNarration() {
-    if (!this.speechSupported || this.voiceMuted || !this.isOpen) return;
-    const startChunk = this.voiceSceneIndex === this.currentIndex ? this.voiceChunkIndex : 0;
-    this.speakScene(this.currentIndex, startChunk);
+    if (!this.audioSupported || this.voiceMuted || !this.isOpen) return;
+    if (this.voiceSceneIndex === this.currentIndex && this.audio) {
+      // Resume the paused scene recording where it left off
+      const seq = this._speechSeq;
+      this.voiceState = 'speaking';
+      this._syncVoiceUI();
+      this.onNarrationChange?.(true);
+      this._armAudioWatchdog(seq);
+      try {
+        const p = this.audio.play();
+        if (p && typeof p.catch === 'function') {
+          p.catch(() => {
+            if (seq === this._speechSeq) this._onAudioError();
+          });
+        }
+      } catch {
+        if (seq === this._speechSeq) this._onAudioError();
+      }
+      return;
+    }
+    this.speakScene(this.currentIndex, 0);
   }
 
   stopNarration() {
     this._speechSeq++;
     this._clearSpeechTimers();
-    if (this.synth) {
+    if (this.audio) {
       try {
-        this.synth.cancel();
+        this.audio.pause();
+        this.audio.currentTime = 0;
       } catch {
         // Ignore
       }
@@ -509,111 +497,36 @@ export class MaccabeesStoryBook {
   }
 
   speakScene(idx = this.currentIndex, startChunk = 0) {
-    if (!this.speechSupported || this.voiceMuted || !this.isOpen) return false;
+    if (!this.audioSupported || this.voiceMuted || !this.isOpen) return false;
     const scene = HANUKKAH_STORY_SCENES[idx];
-    if (!scene) return false;
-    const chunks = this._buildSceneChunks(scene);
-    if (!chunks.length) return false;
+    if (!scene || !scene.audio) return false;
 
     const seq = ++this._speechSeq;
     this._clearSpeechTimers();
     try {
-      this.synth.cancel();
+      this.audio.pause();
     } catch {
       // Ignore
     }
 
     this.voiceSceneIndex = idx;
-    this.voiceChunkIndex = Math.max(0, Math.min(chunks.length - 1, startChunk));
+    this.voiceChunkIndex = 0;
     this.voiceState = 'speaking';
     this._syncVoiceUI();
     this.onNarrationChange?.(true);
 
-    const speakChunk = (chunkIdx) => {
-      if (seq !== this._speechSeq || !this.isOpen || this.voiceMuted || this.voiceState !== 'speaking') return;
-      if (chunkIdx >= chunks.length) {
-        this.voiceState = 'idle';
-        this.voiceChunkIndex = 0;
-        this._syncVoiceUI();
-        this.onNarrationChange?.(false);
-        this._onSceneNarrationComplete(seq);
-        return;
+    this.audio.src = this._imgUrl(scene.audio);
+    this._armAudioWatchdog(seq);
+    try {
+      const p = this.audio.play();
+      if (p && typeof p.catch === 'function') {
+        p.catch(() => {
+          if (seq === this._speechSeq) this._onAudioError();
+        });
       }
-
-      this.voiceChunkIndex = chunkIdx;
-      const utt = new window.SpeechSynthesisUtterance(chunks[chunkIdx]);
-      const voice = this._getSelectedVoice();
-      if (voice) {
-        utt.voice = voice;
-        utt.lang = voice.lang || 'en-US';
-      } else {
-        utt.lang = 'en-US';
-      }
-      utt.rate = 0.94;
-      utt.pitch = 0.98;
-      utt.volume = 1.0;
-
-      let started = false;
-      this._speechStartWatchdog = window.setTimeout(() => {
-        if (seq !== this._speechSeq || started) return;
-        // Environment without active speech backend (e.g. headless browser) -> keep Auto-Play flowing cleanly!
-        this._speechAudioWorking = false;
-        this.voiceState = 'idle';
-        this._syncVoiceUI();
-        this.onNarrationChange?.(false);
-        if (this.autoPlaying) {
-          this._scheduleTimedAutoPlay();
-        }
-      }, 2400);
-
-      utt.onstart = () => {
-        if (seq !== this._speechSeq) return;
-        started = true;
-        this._speechAudioWorking = true;
-        if (this._speechStartWatchdog) {
-          clearTimeout(this._speechStartWatchdog);
-          this._speechStartWatchdog = null;
-        }
-      };
-
-      utt.onend = () => {
-        if (seq !== this._speechSeq) return;
-        if (this._speechStartWatchdog) {
-          clearTimeout(this._speechStartWatchdog);
-          this._speechStartWatchdog = null;
-        }
-        speakChunk(chunkIdx + 1);
-      };
-
-      utt.onerror = (ev) => {
-        if (seq !== this._speechSeq) return;
-        if (this._speechStartWatchdog) {
-          clearTimeout(this._speechStartWatchdog);
-          this._speechStartWatchdog = null;
-        }
-        const errCode = ev?.error || '';
-        if (errCode === 'interrupted' || errCode === 'canceled') return;
-        this.voiceState = 'idle';
-        this._syncVoiceUI();
-        this.onNarrationChange?.(false);
-        if (this.autoPlaying) {
-          this._scheduleTimedAutoPlay();
-        }
-      };
-
-      try {
-        this.synth.speak(utt);
-      } catch {
-        this.voiceState = 'idle';
-        this._syncVoiceUI();
-        this.onNarrationChange?.(false);
-        if (this.autoPlaying) {
-          this._scheduleTimedAutoPlay();
-        }
-      }
-    };
-
-    speakChunk(this.voiceChunkIndex);
+    } catch {
+      if (seq === this._speechSeq) this._onAudioError();
+    }
     return true;
   }
 
@@ -642,7 +555,6 @@ export class MaccabeesStoryBook {
   }
 
   _syncVoiceUI() {
-    if (!this.speechSupported) return;
     const isSpeaking = this.voiceState === 'speaking';
     const isPaused = this.voiceState === 'paused';
 
@@ -698,7 +610,8 @@ export class MaccabeesStoryBook {
     this.sfx?.playClothRustle?.();
     this.sfx?.playChime?.(587.3);
     this._startEmbers();
-    if (!this.voiceMuted && this.speechSupported) {
+    this._preloadNarration();
+    if (!this.voiceMuted && this.audioSupported) {
       this.speakScene(this.currentIndex, 0);
     } else {
       this._syncVoiceUI();
@@ -835,7 +748,7 @@ export class MaccabeesStoryBook {
     this._autoIntervalMs = intervalMs;
     this._syncAutoBtn();
 
-    if (this.speechSupported && !this.voiceMuted) {
+    if (this.audioSupported && !this.voiceMuted) {
       // Advance each page naturally after narration completes!
       if (this.voiceState === 'paused') {
         this.resumeNarration();
@@ -930,8 +843,11 @@ export class MaccabeesStoryBook {
     }
     requestAnimationFrame(() => this._syncScrollSlider());
     if (!immediate) {
-      if (!this.voiceMuted && this.speechSupported) {
+      if (!this.voiceMuted && this.audioSupported) {
         this.speakScene(idx, 0);
+      }
+      if (idx + 1 < HANUKKAH_STORY_SCENES.length) {
+        this._ensureAudioPreloaded(HANUKKAH_STORY_SCENES[idx + 1].audio);
       }
       this.onSceneChange?.(idx, s);
     }
