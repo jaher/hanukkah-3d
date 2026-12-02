@@ -1476,6 +1476,69 @@ button {
   text-align: right;
 }
 
+/* Illuminated read-along text highlighting synchronized to MP3 narration */
+.story-chapter-badge {
+  transition: background-color 0.2s ease, border-color 0.2s ease, box-shadow 0.2s ease, color 0.2s ease;
+}
+
+.story-chapter-badge.is-reading {
+  background: rgba(244, 194, 72, 0.36);
+  border-color: rgba(202, 142, 32, 0.82);
+  color: #422905;
+  box-shadow: 0 0 12px rgba(232, 174, 54, 0.42);
+}
+
+.story-quote-block {
+  transition: background-color 0.24s ease, border-left-color 0.24s ease, box-shadow 0.24s ease;
+}
+
+.story-quote-block.is-reading {
+  border-left-color: #df9e26;
+  background: rgba(218, 168, 66, 0.16);
+  box-shadow: 0 2px 14px rgba(196, 142, 36, 0.14);
+}
+
+.story-word {
+  display: inline;
+  padding: 0.04em 0.14em;
+  margin: 0 -0.14em;
+  border-radius: 3px;
+  -webkit-box-decoration-break: clone;
+  box-decoration-break: clone;
+  transition: background-color 0.14s ease, color 0.14s ease, box-shadow 0.14s ease;
+}
+
+.story-word.is-spoken {
+  background-color: rgba(224, 174, 68, 0.13);
+}
+
+.story-title .story-word.is-spoken {
+  background-color: transparent;
+}
+
+.story-word.is-current {
+  background-color: rgba(250, 202, 74, 0.62);
+  color: #160e04;
+  box-shadow:
+    0 0 0 1px rgba(196, 138, 28, 0.36),
+    0 1px 6px rgba(216, 156, 38, 0.32);
+}
+
+.story-title .story-word.is-current {
+  background-color: rgba(250, 204, 82, 0.52);
+  color: #0d1834;
+}
+
+.story-source .story-word.is-current {
+  background-color: rgba(248, 200, 78, 0.50);
+  color: #4a3008;
+}
+
+.story-page-right.narration-paused .story-word.is-current {
+  background-color: rgba(236, 190, 88, 0.36);
+  box-shadow: 0 0 0 1px rgba(186, 138, 42, 0.24);
+}
+
 .story-footer {
   flex: 0 0 auto;
   display: flex;

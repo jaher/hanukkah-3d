@@ -18,6 +18,20 @@ export const HANUKKAH_STORY_SCENES = [
     source: 'I Maccabees 1:44–45',
     glowTint: 'rgba(255, 146, 62, 0.24)',
     emberCount: 14,
+    narrationCues: [
+      { target: 'badge', start: 0.14, end: 0.68 },
+      { target: 'title', start: 1.29, end: 2.78, text: 'The Decree of Antiochus IV' },
+      { target: 'caption', start: 3.56, end: 6.41, text: 'King Antiochus IV Epiphanes of the Seleucid Empire' },
+      { target: 'caption', start: 6.85, end: 7.99, text: 'marches into Jerusalem,' },
+      { target: 'caption', start: 8.39, end: 9.67, text: 'desecrates the Holy Temple,' },
+      { target: 'caption', start: 10.21, end: 12.61, text: 'and issues royal decrees banning Torah study,' },
+      { target: 'caption', start: 12.92, end: 13.30, text: 'Shabbat,' },
+      { target: 'caption', start: 13.72, end: 14.72, text: 'and Jewish observance.' },
+      { target: 'quote', start: 15.43, end: 18.79, text: '“The king sent letters by messengers to Jerusalem and the towns of Judah,' },
+      { target: 'quote', start: 19.35, end: 21.49, text: 'forbidding burnt offerings, sacrifices,' },
+      { target: 'quote', start: 21.86, end: 22.86, text: 'and the keeping of the Sabbath.”' },
+      { target: 'source', start: 23.70, end: 27.17, text: '— I Maccabees 1:44–45' },
+    ],
   },
   {
     roman: 'II',
@@ -32,6 +46,16 @@ export const HANUKKAH_STORY_SCENES = [
     source: 'I Maccabees 2:27',
     glowTint: 'rgba(255, 174, 78, 0.28)',
     emberCount: 18,
+    narrationCues: [
+      { target: 'badge', start: 0.14, end: 0.67 },
+      { target: 'title', start: 1.21, end: 2.88, text: 'Mattathias & His Sons Refuse' },
+      { target: 'caption', start: 3.63, end: 5.16, text: 'In the Judean hills of Modi’in,' },
+      { target: 'caption', start: 5.64, end: 9.33, text: 'the elder priest Mattathias refuses the king’s decree to bow to idols.' },
+      { target: 'caption', start: 10.00, end: 12.26, text: 'Rallying his five sons beneath the olive trees,' },
+      { target: 'caption', start: 12.73, end: 15.79, text: 'he raises the call to defend the Torah and flee to the hills.' },
+      { target: 'quote', start: 16.69, end: 20.51, text: '“Let every one who is zealous for the Law and supports the covenant come out with me!”' },
+      { target: 'source', start: 21.21, end: 23.88, text: '— I Maccabees 2:27' },
+    ],
   },
   {
     roman: 'III',
@@ -46,6 +70,19 @@ export const HANUKKAH_STORY_SCENES = [
     source: 'I Maccabees 3:19',
     glowTint: 'rgba(255, 198, 92, 0.30)',
     emberCount: 20,
+    narrationCues: [
+      { target: 'badge', start: 0.15, end: 0.71 },
+      { target: 'title', start: 1.28, end: 2.73, text: 'Judah Maccabee & the Victory' },
+      { target: 'caption', start: 3.52, end: 4.78, text: 'Guided by Judah “the Hammer”' },
+      { target: 'caption', start: 5.26, end: 5.87, text: '(HaMaccabi),' },
+      { target: 'caption', start: 6.44, end: 10.98, text: 'the small band of faithful defenders outmaneuvers the vast Seleucid armies and war elephants' },
+      { target: 'caption', start: 11.21, end: 13.31, text: 'across the mountain passes of Beth Horon' },
+      { target: 'caption', start: 13.62, end: 14.13, text: 'and Emmaus,' },
+      { target: 'caption', start: 14.64, end: 16.59, text: 'marching home to recapture Jerusalem.' },
+      { target: 'quote', start: 17.48, end: 20.07, text: '“Victory in battle does not depend on the size of an army,' },
+      { target: 'quote', start: 20.68, end: 21.97, text: 'for strength comes from Heaven.”' },
+      { target: 'source', start: 23.00, end: 25.69, text: '— I Maccabees 3:19' },
+    ],
   },
   {
     roman: 'IV',
@@ -60,6 +97,20 @@ export const HANUKKAH_STORY_SCENES = [
     source: 'I Maccabees 4:52–53',
     glowTint: 'rgba(255, 206, 108, 0.34)',
     emberCount: 24,
+    narrationCues: [
+      { target: 'badge', start: 0.14, end: 0.72 },
+      { target: 'title', start: 1.11, end: 2.78, text: 'Cleansing & Rededicating the Temple' },
+      { target: 'caption', start: 3.58, end: 4.95, text: 'Finding the sanctuary desolate,' },
+      { target: 'caption', start: 5.32, end: 6.90, text: 'the Maccabees cleanse the courtyard,' },
+      { target: 'caption', start: 7.23, end: 9.53, text: 'build a new altar of whole unhewn stones,' },
+      { target: 'caption', start: 10.06, end: 12.24, text: 'forge a new seven-branched golden Menorah,' },
+      { target: 'caption', start: 12.64, end: 14.23, text: 'and rededicate the House of God —' },
+      { target: 'caption', start: 14.93, end: 15.35, text: 'Hanukkah,' },
+      { target: 'caption', start: 15.68, end: 16.39, text: 'the Dedication.' },
+      { target: 'quote', start: 17.36, end: 20.38, text: '“Early in the morning on the twenty-fifth day of the ninth month, Kislev,' },
+      { target: 'quote', start: 20.89, end: 23.67, text: 'they offered sacrifice on the new altar of burnt offering.”' },
+      { target: 'source', start: 24.35, end: 28.08, text: '— I Maccabees 4:52–53' },
+    ],
   },
   {
     roman: 'V',
@@ -74,10 +125,55 @@ export const HANUKKAH_STORY_SCENES = [
     source: 'Talmud Bavli, Shabbat 21b · I Maccabees 4:59',
     glowTint: 'rgba(255, 214, 118, 0.42)',
     emberCount: 34,
+    narrationCues: [
+      { target: 'badge', start: 0.14, end: 0.72 },
+      { target: 'title', start: 1.15, end: 2.76, text: 'The Miracle of the Cruse of Oil' },
+      { target: 'caption', start: 3.52, end: 4.51, text: 'Searching the sanctuary,' },
+      { target: 'caption', start: 4.76, end: 10.01, text: 'they find only a single small cruse of pure olive oil bearing the unbroken seal of the High Priest —' },
+      { target: 'caption', start: 10.61, end: 11.95, text: 'enough for just one day.' },
+      { target: 'caption', start: 12.72, end: 13.43, text: 'Miraculously,' },
+      { target: 'caption', start: 13.78, end: 16.53, text: 'the Temple Menorah burns brightly for eight full days,' },
+      { target: 'caption', start: 16.93, end: 19.85, text: 'inspiring the eight nights of Hanukkah for all generations.' },
+      { target: 'quote', start: 20.60, end: 21.61, text: '“A miracle occurred with it,' },
+      { target: 'quote', start: 22.08, end: 24.28, text: 'and they lit from it for eight days.' },
+      { target: 'quote', start: 24.64, end: 27.87, text: 'The next year, they established these days as a festival of praise and thanksgiving.”' },
+      { target: 'source', start: 28.66, end: 29.68, text: '— Talmud Bavli,' },
+      { target: 'source', start: 29.94, end: 31.15, text: 'Shabbat 21b ·' },
+      { target: 'source', start: 31.54, end: 34.30, text: 'I Maccabees 4:59' },
+    ],
   },
 ];
 
 // Narration is pre-recorded audio (one MP3 per scene); no speech synthesis.
+
+function isSpokenWordToken(token) {
+  return /[A-Za-z0-9&]/.test(token);
+}
+
+function spokenWordWeight(token) {
+  const clean = token.replace(/^[^A-Za-z0-9&]+|[^A-Za-z0-9&]+$/g, '');
+  if (!clean) return 0.5;
+  if (clean === '&') return 1.15;
+  if (clean === 'IV') return 2.8;
+  if (clean === 'I') return 1.5;
+  if (/^\d+:\d+[–-]\d+$/.test(clean)) return 8.8;
+  if (/^\d+:\d+$/.test(clean)) return 5.8;
+  if (/^\d+[a-z]$/i.test(clean)) return 4.2;
+
+  const lower = clean.toLowerCase();
+  const parts = lower.split(/[-’']+/).filter(Boolean);
+  let syllables = 0;
+  for (const part of parts) {
+    const groups = part.match(/[aeiouy]+/g);
+    let count = groups ? groups.length : 1;
+    if (part.length > 3 && part.endsWith('e') && !part.endsWith('le') && count > 1) {
+      count--;
+    }
+    syllables += Math.max(1, count);
+  }
+  const trailingPause = /[,;:—]$/.test(token) ? 0.35 : /[.!?]$/.test(token) ? 0.45 : 0;
+  return syllables + 0.38 + trailingPause;
+}
 
 export class MaccabeesStoryBook {
   constructor({ version = '', sfx = null, onOpen = null, onClose = null, onSceneChange = null, onNarrationChange = null } = {}) {
@@ -101,6 +197,9 @@ export class MaccabeesStoryBook {
     if (this.audio) {
       this.audio.preload = 'auto';
       this.audio.addEventListener('playing', () => this._onAudioPlaying());
+      this.audio.addEventListener('timeupdate', () => this._updateNarrationHighlight());
+      this.audio.addEventListener('seeked', () => this._updateNarrationHighlight(true));
+      this.audio.addEventListener('pause', () => this._updateNarrationHighlight(true));
       this.audio.addEventListener('ended', () => this._onAudioEnded());
       this.audio.addEventListener('error', () => this._onAudioError());
     }
@@ -114,6 +213,18 @@ export class MaccabeesStoryBook {
     this._speechAudioWorking = true;
     this._audioStarted = false;
 
+    // Live read-along highlight state (synchronized to MP3 playback time)
+    this._badgeCue = null;
+    this._quoteRange = null;
+    this._wordEntries = [];
+    this._hlActiveIdx = -1;
+    this._hlSpokenCount = 0;
+    this._hlBadgeActive = false;
+    this._hlQuoteActive = false;
+    this._hlHasVisual = false;
+    this._lastManualScrollAt = -Infinity;
+    this._autoScrollTarget = null;
+
     this.el = {
       backdrop: document.getElementById('story-modal'),
       folio: document.getElementById('story-folio'),
@@ -126,6 +237,7 @@ export class MaccabeesStoryBook {
       title: document.getElementById('story-title'),
       hebrew: document.getElementById('story-hebrew'),
       caption: document.getElementById('story-caption'),
+      quoteBlock: document.querySelector('#story-spread .story-quote-block'),
       quote: document.getElementById('story-quote'),
       source: document.getElementById('story-source'),
       pageNum: document.getElementById('story-page-num'),
@@ -235,6 +347,8 @@ export class MaccabeesStoryBook {
 
     // Live vertical golden sliding bar synced with #story-spread scrolling (for Fold / phone / compact viewports)
     this.el.spread?.addEventListener('scroll', () => this._syncScrollSlider(), { passive: true });
+    this.el.spread?.addEventListener('wheel', () => { this._lastManualScrollAt = performance.now(); }, { passive: true });
+    this.el.spread?.addEventListener('touchstart', () => { this._lastManualScrollAt = performance.now(); }, { passive: true });
     this.el.artImg?.addEventListener('load', () => this._syncScrollSlider());
     window.addEventListener('resize', () => {
       if (this.isOpen) this._syncScrollSlider();
@@ -243,6 +357,7 @@ export class MaccabeesStoryBook {
     if (this.el.sliderTrack && this.el.sliderThumb) {
       let dragging = false;
       const scrollFromClientY = (clientY) => {
+        this._lastManualScrollAt = performance.now();
         const spread = this.el.spread;
         const track = this.el.sliderTrack;
         const thumb = this.el.sliderThumb;
@@ -340,6 +455,7 @@ export class MaccabeesStoryBook {
       clearTimeout(this._speechStartWatchdog);
       this._speechStartWatchdog = null;
     }
+    this._updateNarrationHighlight(true);
   }
 
   _onAudioEnded() {
@@ -351,6 +467,7 @@ export class MaccabeesStoryBook {
     const seq = this._speechSeq;
     this.voiceState = 'idle';
     this.voiceChunkIndex = 0;
+    this._clearNarrationHighlight();
     this._syncVoiceUI();
     this.onNarrationChange?.(false);
     this._onSceneNarrationComplete(seq);
@@ -365,6 +482,7 @@ export class MaccabeesStoryBook {
     // Audio file failed to load/play (e.g. missing file) -> keep Auto-Play flowing on its timer
     this._speechAudioWorking = false;
     this.voiceState = 'idle';
+    this._clearNarrationHighlight();
     this._syncVoiceUI();
     this.onNarrationChange?.(false);
     if (this.autoPlaying) {
@@ -380,12 +498,13 @@ export class MaccabeesStoryBook {
       // Environment without working audio playback (e.g. headless browser) -> keep Auto-Play flowing cleanly!
       this._speechAudioWorking = false;
       this.voiceState = 'idle';
+      this._clearNarrationHighlight();
       this._syncVoiceUI();
       this.onNarrationChange?.(false);
       if (this.autoPlaying) {
         this._scheduleTimedAutoPlay();
       }
-    }, 3000);
+    }, 4500);
   }
 
   isNarrating() {
@@ -448,6 +567,7 @@ export class MaccabeesStoryBook {
       // Ignore browser pause errors
     }
     this.voiceState = 'paused';
+    this._updateNarrationHighlight(true);
     this._syncVoiceUI();
     this.onNarrationChange?.(false);
   }
@@ -458,6 +578,7 @@ export class MaccabeesStoryBook {
       // Resume the paused scene recording where it left off
       const seq = this._speechSeq;
       this.voiceState = 'speaking';
+      this._updateNarrationHighlight(true);
       this._syncVoiceUI();
       this.onNarrationChange?.(true);
       this._armAudioWatchdog(seq);
@@ -490,6 +611,7 @@ export class MaccabeesStoryBook {
     const wasSpeaking = this.voiceState === 'speaking';
     this.voiceState = 'idle';
     this.voiceChunkIndex = 0;
+    this._clearNarrationHighlight();
     this._syncVoiceUI();
     if (wasSpeaking) {
       this.onNarrationChange?.(false);
@@ -800,6 +922,280 @@ export class MaccabeesStoryBook {
     this.el.btnAuto.setAttribute('aria-pressed', String(this.autoPlaying));
   }
 
+  // --- Synchronized Read-Along Text Highlighting ---
+
+  _buildSceneHighlightTimeline(scene) {
+    this._clearNarrationHighlight();
+    this._badgeCue = null;
+    this._quoteRange = null;
+    this._wordEntries = [];
+    this._hlActiveIdx = -1;
+    this._hlSpokenCount = 0;
+    this._hlBadgeActive = false;
+    this._hlQuoteActive = false;
+    this._hlHasVisual = false;
+
+    const targetMap = {
+      title: this.el.title,
+      caption: this.el.caption,
+      quote: this.el.quote,
+      source: this.el.source,
+    };
+
+    const cues = Array.isArray(scene?.narrationCues) ? scene.narrationCues : [];
+    if (!cues.length) {
+      if (this.el.title) this.el.title.textContent = scene.title;
+      if (this.el.caption) this.el.caption.textContent = scene.caption;
+      if (this.el.quote) this.el.quote.textContent = scene.quote;
+      if (this.el.source) this.el.source.textContent = `— ${scene.source}`;
+      return;
+    }
+
+    const frags = {
+      title: document.createDocumentFragment(),
+      caption: document.createDocumentFragment(),
+      quote: document.createDocumentFragment(),
+      source: document.createDocumentFragment(),
+    };
+    const hasContent = { title: false, caption: false, quote: false, source: false };
+
+    let quoteMin = Infinity;
+    let quoteMax = -Infinity;
+
+    for (const cue of cues) {
+      if (cue.target === 'badge') {
+        this._badgeCue = { start: cue.start, end: cue.end };
+        continue;
+      }
+      const frag = frags[cue.target];
+      if (!frag || !cue.text) continue;
+
+      if (cue.target === 'quote' || cue.target === 'source') {
+        if (cue.start < quoteMin) quoteMin = cue.start;
+        if (cue.end > quoteMax) quoteMax = cue.end;
+      }
+
+      if (hasContent[cue.target]) {
+        frag.appendChild(document.createTextNode(' '));
+      }
+      hasContent[cue.target] = true;
+
+      // Split cue text into whitespace and non-whitespace tokens without altering a single character
+      const tokens = cue.text.split(/(\s+)/);
+      const cueWords = [];
+      for (const tok of tokens) {
+        if (!tok) continue;
+        if (/^\s+$/.test(tok) || !isSpokenWordToken(tok)) {
+          frag.appendChild(document.createTextNode(tok));
+        } else {
+          const span = document.createElement('span');
+          span.className = 'story-word';
+          span.textContent = tok;
+          frag.appendChild(span);
+          cueWords.push({ el: span, text: tok, weight: spokenWordWeight(tok) });
+        }
+      }
+
+      if (cueWords.length > 0) {
+        const totalWeight = cueWords.reduce((sum, w) => sum + w.weight, 0) || 1;
+        const dur = Math.max(0.05, cue.end - cue.start);
+        let cursor = cue.start;
+        for (let i = 0; i < cueWords.length; i++) {
+          const w = cueWords[i];
+          const wStart = cursor;
+          const wEnd = i === cueWords.length - 1 ? cue.end : cursor + (w.weight / totalWeight) * dur;
+          cursor = wEnd;
+          this._wordEntries.push({
+            target: cue.target,
+            el: w.el,
+            text: w.text,
+            start: wStart,
+            end: wEnd,
+          });
+        }
+      }
+    }
+
+    for (const [key, container] of Object.entries(targetMap)) {
+      if (!container) continue;
+      container.textContent = '';
+      if (hasContent[key]) {
+        container.appendChild(frags[key]);
+      } else if (key === 'source') {
+        container.textContent = `— ${scene.source}`;
+      } else if (scene[key]) {
+        container.textContent = scene[key];
+      }
+    }
+
+    if (quoteMin < quoteMax) {
+      this._quoteRange = { start: quoteMin, end: quoteMax };
+    }
+  }
+
+  _clearNarrationHighlight() {
+    if (!this._hlHasVisual && this._hlActiveIdx === -1 && this._hlSpokenCount === 0 && !this._hlBadgeActive && !this._hlQuoteActive) {
+      this.el.pageRight?.classList.remove('narration-paused');
+      return;
+    }
+    this.el.chapterBadge?.classList.remove('is-reading');
+    this.el.quoteBlock?.classList.remove('is-reading');
+    this.el.pageRight?.classList.remove('narration-paused');
+    for (const entry of this._wordEntries) {
+      entry.el.classList.remove('is-current', 'is-spoken');
+    }
+    this._hlActiveIdx = -1;
+    this._hlSpokenCount = 0;
+    this._hlBadgeActive = false;
+    this._hlQuoteActive = false;
+    this._hlHasVisual = false;
+    this._autoScrollTarget = null;
+  }
+
+  _updateNarrationHighlight(force = false) {
+    if (!this.isOpen || this.voiceMuted || this.voiceState === 'idle' || this.voiceSceneIndex !== this.currentIndex || !this._wordEntries.length) {
+      if (this._hlHasVisual) this._clearNarrationHighlight();
+      return;
+    }
+
+    const t = this.audio ? this.audio.currentTime : 0;
+    const isPaused = this.voiceState === 'paused';
+    this.el.pageRight?.classList.toggle('narration-paused', isPaused);
+
+    const badgeActive = Boolean(this._badgeCue && t >= this._badgeCue.start - 0.04 && t <= this._badgeCue.end + 0.14);
+    if (force || badgeActive !== this._hlBadgeActive) {
+      this._hlBadgeActive = badgeActive;
+      this.el.chapterBadge?.classList.toggle('is-reading', badgeActive);
+    }
+
+    const quoteActive = Boolean(this._quoteRange && t >= this._quoteRange.start - 0.06 && t <= this._quoteRange.end + 0.16);
+    if (force || quoteActive !== this._hlQuoteActive) {
+      this._hlQuoteActive = quoteActive;
+      this.el.quoteBlock?.classList.toggle('is-reading', quoteActive);
+    }
+
+    // Find current word & number of completed words at audio time t
+    const entries = this._wordEntries;
+    let activeIdx = -1;
+    let spokenCount = 0;
+
+    for (let i = 0; i < entries.length; i++) {
+      const e = entries[i];
+      const nextStart = i + 1 < entries.length ? entries[i + 1].start : Infinity;
+      const tailEnd = Math.min(e.end + 0.06, nextStart);
+      if (t >= e.start - 0.03 && t < tailEnd) {
+        activeIdx = i;
+        spokenCount = i;
+        break;
+      }
+      if (t >= tailEnd) {
+        spokenCount = i + 1;
+      } else {
+        break;
+      }
+    }
+
+    // When paused right inside a breath gap between words, hold the most recently spoken word visibly
+    if (isPaused && activeIdx === -1 && spokenCount > 0 && spokenCount <= entries.length) {
+      activeIdx = spokenCount - 1;
+      spokenCount = activeIdx;
+    }
+
+    if (force || activeIdx !== this._hlActiveIdx || spokenCount !== this._hlSpokenCount) {
+      // Clear previous active word
+      if (this._hlActiveIdx >= 0 && this._hlActiveIdx < entries.length && this._hlActiveIdx !== activeIdx) {
+        entries[this._hlActiveIdx].el.classList.remove('is-current');
+      }
+
+      // Sync spoken trail cleanly (handles forward playback, rewind, or seek)
+      if (spokenCount > this._hlSpokenCount) {
+        for (let i = this._hlSpokenCount; i < spokenCount; i++) {
+          entries[i].el.classList.add('is-spoken');
+          entries[i].el.classList.remove('is-current');
+        }
+      } else if (spokenCount < this._hlSpokenCount) {
+        for (let i = spokenCount; i < entries.length; i++) {
+          entries[i].el.classList.remove('is-spoken', 'is-current');
+        }
+      }
+
+      // Activate current word
+      if (activeIdx >= 0 && activeIdx < entries.length) {
+        const curEl = entries[activeIdx].el;
+        curEl.classList.remove('is-spoken');
+        curEl.classList.add('is-current');
+        if (!isPaused && (force || activeIdx !== this._hlActiveIdx)) {
+          this._ensureWordVisible(curEl);
+        }
+      }
+
+      this._hlActiveIdx = activeIdx;
+      this._hlSpokenCount = spokenCount;
+    }
+
+    this._hlHasVisual = badgeActive || quoteActive || activeIdx >= 0 || spokenCount > 0 || isPaused;
+  }
+
+  _ensureWordVisible(wordEl) {
+    const spread = this.el.spread;
+    if (!spread || !wordEl) return;
+    const maxScroll = spread.scrollHeight - spread.clientHeight;
+    if (maxScroll <= 8) {
+      this._autoScrollTarget = null;
+      return;
+    }
+    // Respect user scrolling or dragging the golden slider
+    if (performance.now() - this._lastManualScrollAt < 3500) {
+      this._autoScrollTarget = null;
+      return;
+    }
+
+    const spreadRect = spread.getBoundingClientRect();
+    const wordRect = wordEl.getBoundingClientRect();
+    const padTop = 36;
+    const padBottom = 44;
+    if (wordRect.top >= spreadRect.top + padTop && wordRect.bottom <= spreadRect.bottom - padBottom) {
+      return;
+    }
+    const targetTop = spread.scrollTop + (wordRect.top - spreadRect.top) - spreadRect.height * 0.38;
+    const clamped = Math.max(0, Math.min(maxScroll, targetTop));
+    if (Math.abs(clamped - spread.scrollTop) > 6) {
+      this._autoScrollTarget = clamped;
+    }
+  }
+
+  _stepAutoScroll(dt) {
+    if (this._autoScrollTarget === null) return;
+    const spread = this.el.spread;
+    if (!spread || performance.now() - this._lastManualScrollAt < 3500) {
+      this._autoScrollTarget = null;
+      return;
+    }
+    const maxScroll = Math.max(0, spread.scrollHeight - spread.clientHeight);
+    const target = Math.max(0, Math.min(maxScroll, this._autoScrollTarget));
+    const diff = target - spread.scrollTop;
+    if (Math.abs(diff) <= 1.5) {
+      spread.scrollTop = target;
+      this._autoScrollTarget = null;
+    } else {
+      spread.scrollTop += diff * Math.min(1, Math.max(0.18, dt * 11));
+    }
+  }
+
+  getHighlightState() {
+    const active = this._hlActiveIdx >= 0 ? this._wordEntries[this._hlActiveIdx] : null;
+    return {
+      activeWord: active ? active.text : null,
+      activeTarget: active ? active.target : null,
+      activeIndex: this._hlActiveIdx,
+      spokenWords: this._hlSpokenCount,
+      totalWords: this._wordEntries.length,
+      badgeReading: this._hlBadgeActive,
+      quoteReading: this._hlQuoteActive,
+      paused: this.voiceState === 'paused',
+    };
+  }
+
   _renderScene(idx, dir = 0, immediate = false) {
     const s = HANUKKAH_STORY_SCENES[idx];
     if (!s) return;
@@ -824,11 +1220,8 @@ export class MaccabeesStoryBook {
     }
 
     if (this.el.chapterBadge) this.el.chapterBadge.textContent = `Scene ${s.roman} · ${s.era}`;
-    if (this.el.title) this.el.title.textContent = s.title;
     if (this.el.hebrew) this.el.hebrew.textContent = s.hebrew;
-    if (this.el.caption) this.el.caption.textContent = s.caption;
-    if (this.el.quote) this.el.quote.textContent = s.quote;
-    if (this.el.source) this.el.source.textContent = `— ${s.source}`;
+    this._buildSceneHighlightTimeline(s);
     if (this.el.pageNum) this.el.pageNum.textContent = `Folio ${idx + 1} of ${HANUKKAH_STORY_SCENES.length}`;
 
     this._syncControlsOnly(idx);
@@ -839,6 +1232,7 @@ export class MaccabeesStoryBook {
       this._adjustEmbers(s.emberCount);
     }
     if (this.el.spread) {
+      this._autoScrollTarget = null;
       this.el.spread.scrollTop = 0;
     }
     requestAnimationFrame(() => this._syncScrollSlider());
@@ -917,6 +1311,8 @@ export class MaccabeesStoryBook {
       const dt = Math.min(0.05, (now - this.lastEmberTime) / 1000);
       this.lastEmberTime = now;
       this._drawEmbers(dt, now * 0.001);
+      this._updateNarrationHighlight();
+      this._stepAutoScroll(dt);
       this.emberRaf = requestAnimationFrame(tick);
     };
     this.emberRaf = requestAnimationFrame(tick);
