@@ -143,6 +143,11 @@ export class HanukkahMusicPlayer {
     this.trackIndex = 0;
     this.noteIndex = 0;
     this.timerId = null;
+    // Standard Web Audio lookahead scheduler parameters (immune to main-thread frame stalls)
+    this.lookaheadMs = 25;         // scheduler wake interval (~25 ms)
+    this.scheduleAheadTime = 0.20; // schedule notes 200 ms ahead on the audio clock
+    this.nextNoteTime = 0;
+    this.activeVoices = new Set();
     // Subtle room-level background volume so narration is never overpowered
     this.baseVolume = 0.14;
     this.isDucked = false;
@@ -233,37 +238,87 @@ export class HanukkahMusicPlayer {
     const stopTime = startTime + release + 0.05;
     osc1.stop(stopTime);
     osc2.stop(stopTime);
+
+    const voice = { osc1, osc2, env, startTime };
+    this.activeVoices.add(voice);
+    osc1.onended = () => {
+      this.activeVoices.delete(voice);
+    };
   }
 
-  scheduleNext() {
-    if (!this.isPlaying || !this.ctx) return;
+  cancelScheduledVoices(fadeCurrentlyPlaying = false) {
+    if (!this.ctx || !this.activeVoices.size) return;
+    const now = this.ctx.currentTime;
+    for (const voice of Array.from(this.activeVoices)) {
+      if (voice.startTime > now + 0.005) {
+        try {
+          voice.env.gain.cancelScheduledValues(now);
+          voice.env.gain.setValueAtTime(0.0001, now);
+          voice.osc1.stop(now);
+          voice.osc2.stop(now);
+          voice.env.disconnect();
+        } catch (_) {}
+        this.activeVoices.delete(voice);
+      } else if (fadeCurrentlyPlaying) {
+        try {
+          voice.env.gain.cancelScheduledValues(now);
+          voice.env.gain.setValueAtTime(Math.max(0.0001, voice.env.gain.value), now);
+          voice.env.gain.linearRampToValueAtTime(0.0001, now + 0.05);
+          voice.osc1.stop(now + 0.06);
+          voice.osc2.stop(now + 0.06);
+        } catch (_) {}
+        this.activeVoices.delete(voice);
+      }
+    }
+  }
 
+  scheduleNoteAt(noteTime) {
     const track = TRACKS[this.trackIndex];
     const [noteName, beats, chord] = track.notes[this.noteIndex];
     const beatSec = 60.0 / track.bpm;
     const durSec = beats * beatSec;
-    const now = this.ctx.currentTime + 0.03;
 
     if (noteName && NOTE_FREQ[noteName]) {
-      this.playTone(NOTE_FREQ[noteName], now, durSec, { gain: 0.28, warm: false });
+      this.playTone(NOTE_FREQ[noteName], noteTime, durSec, { gain: 0.28, warm: false });
     }
     if (chord && chord.length) {
       // Gentle arpeggiated warm felt-harp chord accompaniment
       chord.forEach((cn, idx) => {
         if (NOTE_FREQ[cn]) {
-          this.playTone(NOTE_FREQ[cn], now + idx * 0.035, durSec * 1.6, { gain: 0.10, warm: true });
+          this.playTone(NOTE_FREQ[cn], noteTime + idx * 0.035, durSec * 1.6, { gain: 0.10, warm: true });
         }
       });
     }
 
+    this.nextNoteTime += durSec;
     this.noteIndex += 1;
     if (this.noteIndex >= track.notes.length) {
       this.noteIndex = 0;
       this.trackIndex = (this.trackIndex + 1) % TRACKS.length;
       this.emitState();
     }
+  }
 
-    this.timerId = window.setTimeout(() => this.scheduleNext(), Math.max(60, durSec * 1000));
+  scheduleNext() {
+    if (this.timerId) {
+      clearTimeout(this.timerId);
+      this.timerId = null;
+    }
+    if (!this.isPlaying || !this.schedulerRunning || !this.ctx) return;
+
+    if (this.ctx.state === 'running') {
+      const now = this.ctx.currentTime;
+      // If the main thread was suspended longer than the lookahead window (e.g., background tab),
+      // resync cleanly rather than bursting overdue notes on top of each other.
+      if (this.nextNoteTime < now) {
+        this.nextNoteTime = now + 0.02;
+      }
+      while (this.nextNoteTime < now + this.scheduleAheadTime) {
+        this.scheduleNoteAt(this.nextNoteTime);
+      }
+    }
+
+    this.timerId = window.setTimeout(() => this.scheduleNext(), this.lookaheadMs);
   }
 
   beginPlayback() {
@@ -271,6 +326,7 @@ export class HanukkahMusicPlayer {
     if (this.schedulerRunning) return;
     this.schedulerRunning = true;
     const now = this.ctx.currentTime;
+    this.nextNoteTime = now + 0.04;
     this.masterGain.gain.cancelScheduledValues(now);
     this.masterGain.gain.setValueAtTime(Math.max(0.0001, this.masterGain.gain.value), now);
     this.masterGain.gain.linearRampToValueAtTime(this.isDucked ? this.baseVolume * 0.22 : this.baseVolume, now + 0.8);
@@ -336,6 +392,7 @@ export class HanukkahMusicPlayer {
       clearTimeout(this.timerId);
       this.timerId = null;
     }
+    this.cancelScheduledVoices(false);
     if (this.ctx && this.masterGain) {
       const now = this.ctx.currentTime;
       this.masterGain.gain.cancelScheduledValues(now);
@@ -361,8 +418,10 @@ export class HanukkahMusicPlayer {
         clearTimeout(this.timerId);
         this.timerId = null;
       }
+      this.cancelScheduledVoices(true);
       this.emitState();
-      if (this.schedulerRunning) {
+      if (this.schedulerRunning && this.ctx) {
+        this.nextNoteTime = this.ctx.currentTime + 0.04;
         this.scheduleNext();
       } else {
         await this.unlockFromGesture();
