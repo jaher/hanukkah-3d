@@ -67,6 +67,8 @@ export class VelvetCurtainPanel {
     this.hangSwingVel = 0.0;
     this.dropImpulseFired = false;
     this.rippleImpulse = 0.0;
+    this.isAwake = false;
+    this._settleTimer = 0.0;
     this.phaseSeed = side < 0 ? 0.0 : 2.35;
 
     // Per-vertex spring-damper cloth state for real fabric momentum, hem lag, and billowing folds
@@ -74,6 +76,7 @@ export class VelvetCurtainPanel {
     this.vel = new Float32Array(this.count * 3);
     this.target = new Float32Array(this.count * 3);
     this.tmpSmooth = new Float32Array(this.count * 3);
+    this._prevFramePos = new Float32Array(this.count * 3);
 
     this.group = new THREE.Group();
     this.group.name = side < 0 ? 'LiveCurtain_Left' : 'LiveCurtain_Right';
@@ -93,7 +96,7 @@ export class VelvetCurtainPanel {
     ringGeo.rotateY(Math.PI * 0.5);
     for (let k = 0; k < this.ringCount; k++) {
       const ring = new THREE.Mesh(ringGeo, ringMat);
-      ring.castShadow = true;
+      ring.castShadow = false;
       ring.receiveShadow = true;
       ring.position.set(this.xOuter, this.yRod, this.zRod);
       this.rings.push(ring);
@@ -161,7 +164,7 @@ export class VelvetCurtainPanel {
     const plateGeo = new THREE.LatheGeometry(platePts, 24);
     plateGeo.rotateX(Math.PI * 0.5); // axis along +Z into the room
     const plate = new THREE.Mesh(plateGeo, brassMat);
-    plate.castShadow = true;
+    plate.castShadow = false;
     plate.receiveShadow = true;
     grp.add(plate);
 
@@ -175,7 +178,7 @@ export class VelvetCurtainPanel {
     ]);
     const armGeo = new THREE.TubeGeometry(armCurve, 20, 0.0052, 10, false);
     const arm = new THREE.Mesh(armGeo, brassMat);
-    arm.castShadow = true;
+    arm.castShadow = false;
     arm.receiveShadow = true;
     grp.add(arm);
 
@@ -183,12 +186,12 @@ export class VelvetCurtainPanel {
     const collar = new THREE.Mesh(new THREE.TorusGeometry(0.0072, 0.0022, 8, 16), brassMat);
     collar.position.set(0, 0.011, 0.091);
     collar.rotation.x = Math.PI * 0.25;
-    collar.castShadow = true;
+    collar.castShadow = false;
     grp.add(collar);
 
     const finial = new THREE.Mesh(new THREE.SphereGeometry(0.0108, 16, 12), brassMat);
     finial.position.set(0, 0.016, 0.098);
-    finial.castShadow = true;
+    finial.castShadow = false;
     grp.add(finial);
 
     return grp;
@@ -201,13 +204,13 @@ export class VelvetCurtainPanel {
     // Neat braided central tie knot sitting cleanly in front of the outer tie point
     const knot = new THREE.Mesh(new THREE.SphereGeometry(0.016, 20, 16), tieMat);
     knot.scale.set(1.15, 0.92, 0.95);
-    knot.castShadow = true;
+    knot.castShadow = false;
     grp.add(knot);
 
     // Small collar ring wrapping the knot
     const collar = new THREE.Mesh(new THREE.TorusGeometry(0.013, 0.0042, 14, 24), tieMat);
     collar.rotation.y = Math.PI * 0.5;
-    collar.castShadow = true;
+    collar.castShadow = false;
     grp.add(collar);
 
     // Twin drooping braided tassels hanging naturally downward from the side knot
@@ -223,19 +226,19 @@ export class VelvetCurtainPanel {
       // Short braided drop cord
       const cord = new THREE.Mesh(new THREE.CylinderGeometry(0.0034, 0.0034, len * 0.48, 16), tieMat);
       cord.position.y = -len * 0.24;
-      cord.castShadow = true;
+      cord.castShadow = false;
       tPivot.add(cord);
 
       // Decorative tassel bead
       const bead = new THREE.Mesh(new THREE.SphereGeometry(0.0085, 16, 12), tieMat);
       bead.position.y = -len * 0.50;
-      bead.castShadow = true;
+      bead.castShadow = false;
       tPivot.add(bead);
 
       // Flared fringed tassel skirt
       const skirt = new THREE.Mesh(new THREE.CylinderGeometry(0.0065, 0.0135, len * 0.46, 20), tieMat);
       skirt.position.y = -len * 0.76;
-      skirt.castShadow = true;
+      skirt.castShadow = false;
       tPivot.add(skirt);
 
       grp.add(tPivot);
@@ -315,6 +318,8 @@ export class VelvetCurtainPanel {
   /** Toggle between tied-back (open) and closed across window. */
   toggle() {
     this.isClosed = !this.isClosed;
+    this.isAwake = true;
+    this._settleTimer = 0.0;
     this.tieVel = 0.0; // always accelerate smoothly from rest!
     this.rippleImpulse = 1.0;
     const dirX = this.isClosed ? -this.side : this.side;
@@ -334,6 +339,8 @@ export class VelvetCurtainPanel {
   setClosed(closed, instant = false) {
     this.isClosed = Boolean(closed);
     if (instant) {
+      this.isAwake = false;
+      this._settleTimer = 0.0;
       this.drawBlend = this.isClosed ? 1.0 : 0.0;
       this.tieBlend = this.isClosed ? 0.0 : 1.0;
       this.tieVel = 0.0;
@@ -350,6 +357,9 @@ export class VelvetCurtainPanel {
       this._syncFabricGeometry();
       this._syncRings();
       this._syncTiebackCord(0.0);
+    } else {
+      this.isAwake = true;
+      this._settleTimer = 0.0;
     }
   }
 
@@ -417,8 +427,10 @@ export class VelvetCurtainPanel {
         // Accordion horizontal gather
         const xGather = inwardDir * 0.007 * Math.cos(wavePhase) * (0.35 + 0.65 * (1.0 - draw)) * (1.0 - 0.35 * cinchEnv);
 
-        // Subtle live air-draft breathing along lower hem
-        const breeze = Math.sin(elapsed * 1.15 + this.phaseSeed + ut * 4.2 + vt * 1.8) * 0.004 * invVt;
+        // Subtle live air-draft breathing along lower hem while actively animating (zero when settled so curtains can sleep cleanly!)
+        const breeze = this.rippleImpulse > 0.001
+          ? Math.sin(elapsed * 1.15 + this.phaseSeed + ut * 4.2 + vt * 1.8) * 0.004 * invVt * this.rippleImpulse
+          : 0.0;
         const motionBillow = Math.abs(swaySpeed) * 0.042 * Math.sin(vt * Math.PI) * (0.4 + 0.6 * ut);
 
         const tx = xStart + inwardDir * (ut * localSpan) + xGather;
@@ -767,6 +779,7 @@ export class VelvetCurtainPanel {
 
   /** Advance real-time curtain ring glide, physical tieback wrap/unwrap, and spring-damper velvet cloth physics! */
   update(dt, elapsed) {
+    if (!this.isAwake) return;
     const step = Math.min(Math.max(dt, 0.001), 0.04);
     this.prevDrawBlend = this.drawBlend;
     this.prevTieBlend = this.tieBlend;
@@ -865,7 +878,8 @@ export class VelvetCurtainPanel {
     // 1. Update desired target draped surface
     this._computeTargetPose(elapsed);
 
-    // 2. Integrate per-vertex spring-damper cloth dynamics
+    // 2. Integrate per-vertex spring-damper cloth dynamics & measure actual post-smoothing frame displacement
+    this._prevFramePos.set(this.pos);
     const subSteps = 2;
     const h = step / subSteps;
     for (let s = 0; s < subSteps; s++) {
@@ -924,9 +938,37 @@ export class VelvetCurtainPanel {
       }
     }
 
+    let maxPosDelta = 0.0;
+    for (let k = 0; k < this.pos.length; k++) {
+      const d = Math.abs(this.pos[k] - this._prevFramePos[k]);
+      if (d > maxPosDelta) maxPosDelta = d;
+    }
+
     this._syncFabricGeometry();
     this._syncRings();
     this._syncTiebackCord(elapsed);
+
+    // Sleep cleanly once curtains & braided tieback rope have physically settled (zero idle CPU/GPU buffer uploads!)
+    const stateSettled = this.isClosed
+      ? (this.tieBlend <= 0.001 && this.drawBlend >= 0.999 && Math.abs(this.hangDrop - 1.0) < 0.004 &&
+         Math.abs(this.hangDropVel) < 0.006 && Math.abs(this.hangSwing) < 0.003 && Math.abs(this.hangSwingVel) < 0.006)
+      : (this.drawBlend <= 0.001 && this.hangDrop <= 0.001 && this.tieBlend >= 0.999 &&
+         Math.abs(this.tieVel) < 0.006 && Math.abs(this.hangSwing) < 0.003);
+    if (stateSettled && this.rippleImpulse <= 0.001 && maxPosDelta < 0.00015) {
+      this._settleTimer += step;
+      if (this._settleTimer >= 0.25) {
+        this.vel.fill(0);
+        this.isAwake = false;
+        this._settleTimer = 0.0;
+      }
+    } else {
+      this._settleTimer = 0.0;
+    }
+  }
+
+  /** Whether curtain cloth or tieback rope is currently animating. */
+  isMoving() {
+    return this.isAwake;
   }
 
   /** Closure factor in [0..1] (0 = open/tied back, 1 = fully drawn across window). */

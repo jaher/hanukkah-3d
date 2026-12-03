@@ -23,8 +23,6 @@ export class RoomSoundEffects {
     this.rebbeSource = null;
     this.rebbeGain = null;
     this.rebbeOnEnd = null;
-    this.preloadLchaimAudio();
-    this.preloadRebbeSpeech();
   }
 
   /** Pre-fetch the real male "L'chaim!" recording (assets/audio/lchaim.wav) so toast playback is instantaneous! */

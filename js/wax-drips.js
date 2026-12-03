@@ -114,16 +114,14 @@ export class CandleWaxDripSystem {
     const drops = [];
     for (let i = 0; i < laneAngles.length; i++) {
       const s = seed * 13.7 + i * 7.31;
-      // Dedicated glossy physical wax material per drop so sheen & subsurface glow cool naturally down the shaft
-      const mat = new THREE.MeshPhysicalMaterial({
+      // Glossy wet-wax standard material (avoids compiling 27 redundant MeshPhysicalMaterial instances while keeping crisp wet specular gleam!)
+      const mat = new THREE.MeshStandardMaterial({
         color: moltenColor.clone(),
         emissive: warmGlowColor.clone(),
         emissiveIntensity: 0.08,
-        roughness: 0.12,
+        roughness: 0.08,
         metalness: 0.0,
-        clearcoat: 1.0,
-        clearcoatRoughness: 0.06,
-        reflectivity: 0.92,
+        envMapIntensity: 1.55,
         transparent: true,
         opacity: 0.96,
       });

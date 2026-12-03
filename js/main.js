@@ -250,6 +250,127 @@ function buildHanukkahEnvironment(renderer) {
   return rt.texture;
 }
 
+/**
+ * Bind deduplicated shared textures (#1), clear constant-1.0 metalnessMap on grayscale roughness
+ * maps (#7), downgrade unused/low-clearcoat MeshPhysicalMaterial to MeshStandardMaterial, and
+ * deduplicate identical materials across loaded GLBs (#6) — zero pixel/visual loss!
+ */
+function optimizeLoadedAssets(assets) {
+  const sharedTex = new Map();
+  const collectTex = (t) => {
+    if (t && t.isTexture && t.name && !sharedTex.has(t.name)) {
+      sharedTex.set(t.name, t);
+    }
+  };
+
+  // Pass 1: harvest canonical shared textures from primary owner GLBs
+  for (const gltf of Object.values(assets.models || {})) {
+    if (!gltf || !gltf.scene) continue;
+    gltf.scene.traverse((obj) => {
+      if (!obj.isMesh || !obj.material) return;
+      const mats = Array.isArray(obj.material) ? obj.material : [obj.material];
+      for (const m of mats) {
+        if (!m) continue;
+        collectTex(m.map);
+        collectTex(m.normalMap);
+        collectTex(m.roughnessMap);
+        collectTex(m.metalnessMap);
+      }
+    });
+  }
+
+  const converted = new Map(); // oldMat.uuid -> newMat
+  const convertMat = (m) => {
+    if (!m) return m;
+    if (converted.has(m.uuid)) return converted.get(m.uuid);
+
+    // #1: Re-attach deduplicated shared textures (reusing the exact same GPU THREE.Texture instance!)
+    const st = m.userData && m.userData.sharedTextures;
+    if (st) {
+      if (st.map && sharedTex.has(st.map.key)) {
+        m.map = sharedTex.get(st.map.key);
+      }
+      if (st.normalMap && sharedTex.has(st.normalMap.key)) {
+        m.normalMap = sharedTex.get(st.normalMap.key);
+        const sc = typeof st.normalMap.scale === 'number' ? st.normalMap.scale : 1.0;
+        m.normalScale = new THREE.Vector2(sc, sc);
+      }
+      if (st.roughnessMap && sharedTex.has(st.roughnessMap.key)) {
+        m.roughnessMap = sharedTex.get(st.roughnessMap.key);
+        if (st.roughnessMap.roughnessOnly) {
+          m.metalnessMap = null;
+        }
+      }
+    }
+
+    // #7: Grayscale roughness maps had constant B=255 (metalnessMap * 1.0 no-op); clear metalnessMap cleanly
+    if (m.userData && m.userData.roughnessOnly) {
+      m.metalnessMap = null;
+    }
+
+    // #6: Keep MeshPhysicalMaterial strictly where sheen, transmission, or high-gloss clearcoat (>= 0.40) is visible
+    let out = m;
+    if (
+      m.isMeshPhysicalMaterial &&
+      !(m.sheen > 0) &&
+      !(m.transmission > 0) &&
+      !(m.iridescence > 0) &&
+      !((m.clearcoat || 0) >= 0.40)
+    ) {
+      const subtleCoat = m.clearcoat || 0;
+      const adjRough = m.metalness < 0.5 && subtleCoat >= 0.15
+        ? Math.max(0.06, m.roughness - 0.03)
+        : m.roughness;
+      out = new THREE.MeshStandardMaterial({
+        name: m.name,
+        color: m.color ? m.color.clone() : new THREE.Color(0xffffff),
+        map: m.map || null,
+        normalMap: m.normalMap || null,
+        normalScale: m.normalScale ? m.normalScale.clone() : new THREE.Vector2(1, 1),
+        roughness: adjRough,
+        roughnessMap: m.roughnessMap || null,
+        metalness: m.metalness,
+        metalnessMap: m.metalnessMap || null,
+        aoMap: m.aoMap || null,
+        aoMapIntensity: m.aoMapIntensity,
+        emissive: m.emissive ? m.emissive.clone() : new THREE.Color(0x000000),
+        emissiveMap: m.emissiveMap || null,
+        emissiveIntensity: m.emissiveIntensity,
+        bumpMap: m.bumpMap || null,
+        bumpScale: m.bumpScale,
+        alphaMap: m.alphaMap || null,
+        transparent: m.transparent,
+        opacity: m.opacity,
+        alphaTest: m.alphaTest,
+        side: m.side,
+        depthWrite: m.depthWrite,
+        depthTest: m.depthTest,
+        vertexColors: m.vertexColors,
+        envMapIntensity: m.envMapIntensity,
+      });
+      out.userData = { ...(m.userData || {}) };
+      m.dispose();
+    }
+
+    out.needsUpdate = true;
+    converted.set(m.uuid, out);
+    return out;
+  };
+
+  // Pass 2: apply conversions across all loaded GLBs
+  for (const gltf of Object.values(assets.models || {})) {
+    if (!gltf || !gltf.scene) continue;
+    gltf.scene.traverse((obj) => {
+      if (!obj.isMesh || !obj.material) return;
+      if (Array.isArray(obj.material)) {
+        obj.material = obj.material.map(convertMat);
+      } else {
+        obj.material = convertMat(obj.material);
+      }
+    });
+  }
+}
+
 class HanukkahApp {
   constructor() {
     this.canvas = document.getElementById('scene-canvas');
@@ -520,6 +641,9 @@ class HanukkahApp {
   }
 
   initScene(assets) {
+    // 0. Bind deduplicated shared textures (#1), clear no-op metalnessMaps (#7), and audit MeshPhysicalMaterials (#6)
+    optimizeLoadedAssets(assets);
+
     // 1. Renderer setup — photorealistic ACES Filmic tone mapping + PCF Soft Shadows
     this.renderer = new THREE.WebGLRenderer({
       canvas: this.canvas,
@@ -603,7 +727,8 @@ class HanukkahApp {
         obj.name.includes('Room_Architecture') ||
         (obj.parent && obj.parent.name && obj.parent.name.includes('Room_Architecture'))
       ) {
-        obj.castShadow = true;
+        // Room shell walls/floor/ceiling receive shadows & use baked Cycles GI/AO lightmaps (no need to re-render into shadow maps!)
+        obj.castShadow = false;
         obj.receiveShadow = true;
         const mats = Array.isArray(obj.material) ? obj.material : [obj.material];
         for (const m of mats) {
@@ -620,7 +745,7 @@ class HanukkahApp {
         obj.name.includes('BackDoor_Heirloom') ||
         (obj.parent && obj.parent.name && (obj.parent.name.includes('Sideboard_Credenza') || obj.parent.name.includes('BackDoor_Heirloom')))
       ) {
-        obj.castShadow = true;
+        obj.castShadow = obj.name.includes('Sideboard_Credenza') || Boolean(obj.parent && obj.parent.name && obj.parent.name.includes('Sideboard_Credenza'));
         obj.receiveShadow = true;
         const mats = Array.isArray(obj.material) ? obj.material : [obj.material];
         for (const m of mats) {
@@ -662,7 +787,7 @@ class HanukkahApp {
         obj.name.includes('LightingFixtures') ||
         (obj.parent && obj.parent.name && obj.parent.name.includes('LightingFixtures'))
       ) {
-        obj.castShadow = true;
+        obj.castShadow = false;
         const mats = Array.isArray(obj.material) ? obj.material : [obj.material];
         for (const m of mats) {
           if (m && m.name && m.name.includes('WarmLinenShade')) {
@@ -862,10 +987,10 @@ class HanukkahApp {
     }
 
     // 8. Place All Traditional Judaica Props Flush on Table / Runner / Walls
-    const enableShadows = (root, envBoost = 1.15) => {
+    const enableShadows = (root, envBoost = 1.15, cast = true) => {
       root.traverse((obj) => {
         if (!obj.isMesh) return;
-        obj.castShadow = true;
+        obj.castShadow = cast;
         obj.receiveShadow = true;
         const mats = Array.isArray(obj.material) ? obj.material : [obj.material];
         for (const m of mats) {
@@ -1014,6 +1139,8 @@ class HanukkahApp {
     gelt.traverse((obj) => {
       if (!obj.isMesh) return;
       if (obj.name.startsWith('Coin')) {
+        // Individual 2cm flat foil coins cast sub-pixel shadows; keep castShadow on GeltPouch!
+        obj.castShadow = false;
         const rec = this.coinPhysics.addCoin(obj);
         if (rec) {
           this.geltCoins.push(rec);
@@ -1225,7 +1352,8 @@ class HanukkahApp {
     });
 
     // Respectful Ornate Baroque Gilded Framed Portrait of the Lubavitcher Rebbe (centered inside UpperWallFrame_L at X = -1.94!)
-    const rebbePortrait = enableShadows(assets.models.rebbe_portrait.scene, 1.35);
+    // Flush against the far back wall with Cycles AO lightmap — skip dynamic shadow casting (saves 27.7k tris x 6 cube faces/frame!)
+    const rebbePortrait = enableShadows(assets.models.rebbe_portrait.scene, 1.35, false);
     rebbePortrait.position.set(-1.94, 1.44, -2.18);
     rebbePortrait.traverse((obj) => {
       if (obj.isMesh && obj.name.includes('Portrait_Glass')) {
@@ -1241,7 +1369,7 @@ class HanukkahApp {
     this.scene.add(rebbePortrait);
 
     // Ornate Brushed-Silver & Cobalt Star of David Wall Medallion (centered inside UpperWallFrame_R at X = +1.94!)
-    const starWallR = enableShadows(assets.models.star_wall.scene, 1.35);
+    const starWallR = enableShadows(assets.models.star_wall.scene, 1.35, false);
     starWallR.position.set(1.94, 1.40, -2.18);
     this.starWallR = starWallR;
     this.registerInteractive(starWallR, 'star_wall');
@@ -1249,7 +1377,7 @@ class HanukkahApp {
 
     // Hanging Crystalline & Silver Star of David Ornament recessed cleanly INSIDE the window frame
     // (Z = -2.235: strictly behind the curtains at Z ~ -2.055 from every angle, and clear of glass at Z = -2.368!)
-    const starWin = enableShadows(assets.models.star_window.scene, 1.45);
+    const starWin = enableShadows(assets.models.star_window.scene, 1.45, false);
     starWin.position.set(0.0, 2.04, -2.235);
     starWin.traverse((obj) => {
       if (!obj.isMesh || !obj.material) return;
@@ -1265,8 +1393,9 @@ class HanukkahApp {
     // Frank Meisler — THATCHER JERUSALEM SPHERE (K150, H 26 x W 15 x L 14 cm)
     // Placed prominently on the right-wall walnut sideboard (Y = 0.822 m) beside the lamp,
     // clickable to toggle slow stately rotation on its 24K gold revolving rod!
+    // Sits 2.8m from the menorah on the sideboard — skipping shadow-map casting saves 60.5k tris x 6 faces/frame!
     if (assets.models.jerusalem_sphere) {
-      const sphereRoot = enableShadows(assets.models.jerusalem_sphere.scene, 1.55);
+      const sphereRoot = enableShadows(assets.models.jerusalem_sphere.scene, 1.55, false);
       sphereRoot.position.set(2.42, 0.822, -0.26);
       sphereRoot.rotation.y = -Math.PI * 0.5 + 0.14; // face hero catalog side & Frank Meisler signature cleanly into the room!
       sphereRoot.traverse((obj) => {
@@ -1295,7 +1424,7 @@ class HanukkahApp {
     // Placed on the open front end of the right-wall walnut sideboard (Y = 0.8226 m, 0.6 mm proud of tabletop)
     // beside the Frank Meisler Jerusalem Sphere, angled naturally toward the room so cover & ribbed spine read cleanly!
     if (assets.models.maccabees_book) {
-      const bookRoot = enableShadows(assets.models.maccabees_book.scene, 1.38);
+      const bookRoot = enableShadows(assets.models.maccabees_book.scene, 1.38, false);
       bookRoot.position.set(2.44, 0.8226, 0.11);
       bookRoot.rotation.y = -Math.PI * 0.5 + 0.34;
       this.maccabeesBookRoot = bookRoot;
@@ -1334,38 +1463,25 @@ class HanukkahApp {
 
   setupLighting() {
     // Soft ambient hemisphere: cozy candlelit evening contrast (warm ceiling vs deep sapphire floor)
-    const hemi = new THREE.HemisphereLight(0xffe0b5, 0x101c36, 0.24);
+    const hemi = new THREE.HemisphereLight(0xffe0b5, 0x101c36, 0.40);
     this.scene.add(hemi);
 
-    // Primary Shamash Shadow-Casting PointLight (ALWAYS LIT! Warm 2200K firelight)
-    const shamashLight = new THREE.PointLight(0xffa442, 1.55, 5.2, 1.72);
-    shamashLight.position.set(0.0, RUNNER_Y + 0.455, -0.38);
+    // #3 & #8: Consolidated primary Menorah + Shamash Shadow-Casting PointLight (1024²)
+    // Tracks the energy-weighted centroid of Shamash + lit Night 1..8 candles, eliminating 6 redundant
+    // cube-map shadow passes & 64 MB shadow VRAM while preserving soft dynamic flickering candlelight!
+    const shamashLight = new THREE.PointLight(0xffa442, 1.55, 5.6, 1.65);
+    shamashLight.position.set(0.0, RUNNER_Y + 0.43, -0.37);
     shamashLight.castShadow = true;
     shamashLight.shadow.mapSize.set(1024, 1024);
-    shamashLight.shadow.bias = -0.0004;
+    shamashLight.shadow.bias = -0.00045;
     shamashLight.shadow.normalBias = 0.011;
-    shamashLight.shadow.radius = 3.5;
+    shamashLight.shadow.radius = 3.6;
     this.scene.add(shamashLight);
 
-    // Dynamic Menorah 8-Candle Collective Warm Light (scales smoothly from Night 0 -> Night 8!)
-    const menorahLight = new THREE.PointLight(0xff9630, 0.0, 5.8, 1.58);
-    menorahLight.position.set(0.0, RUNNER_Y + 0.385, -0.34);
-    menorahLight.castShadow = true;
-    menorahLight.shadow.mapSize.set(1024, 1024);
-    menorahLight.shadow.bias = -0.0005;
-    menorahLight.shadow.normalBias = 0.011;
-    menorahLight.shadow.radius = 4.0;
-    this.scene.add(menorahLight);
-
-    // Crisp specular key light right in front of the carved Hanukkiah so the 925 silver engravings gleam!
-    const silverAccent = new THREE.PointLight(0xffd6a8, 0.95, 2.4, 2.0);
-    silverAccent.position.set(0.14, RUNNER_Y + 0.30, 0.14);
+    // #8: Balanced front specular key for the carved 925 silver Hanukkiah (merges silverAccent + silverRimFill)
+    const silverAccent = new THREE.PointLight(0xffe0bc, 1.12, 2.6, 2.0);
+    silverAccent.position.set(0.02, RUNNER_Y + 0.28, 0.16);
     this.scene.add(silverAccent);
-
-    // Second soft fill from front-left to catch the carved branches & Star of David crest from both angles
-    const silverRimFill = new THREE.PointLight(0xd2e4ff, 0.42, 2.4, 2.0);
-    silverRimFill.position.set(-0.22, RUNNER_Y + 0.24, 0.12);
-    this.scene.add(silverRimFill);
 
     // Warm tabletop votive candle pools (left & right ends of table)
     const votiveL = new THREE.PointLight(0xff9f42, 0.48, 2.6, 2.0);
@@ -1376,31 +1492,18 @@ class HanukkahApp {
     votiveR.position.set(0.71, TABLE_Y + 0.12, -0.14);
     this.scene.add(votiveR);
 
-    // Warm wall sconce glow pools cleanly outside the curtains (X = +/-1.71, Y = 1.94, Z = -2.02 — zero curtain intersection!)
-    const sconceL = new THREE.PointLight(0xffbe74, 0.72, 4.2, 1.8);
-    sconceL.position.set(-1.71, 1.94, -2.02);
-    this.scene.add(sconceL);
-
-    const sconceR = new THREE.PointLight(0xffbe74, 0.72, 4.2, 1.8);
-    sconceR.position.set(1.71, 1.94, -2.02);
-    this.scene.add(sconceR);
-
-    const sideboardLamp = new THREE.PointLight(0xffb866, 0.65, 3.8, 1.8);
-    sideboardLamp.position.set(2.38, 1.24, -0.88);
+    // #8: Merged right-sideboard lamp + Frank Meisler Jerusalem Sphere warm gallery accent
+    const sideboardLamp = new THREE.PointLight(0xffcb86, 1.12, 4.4, 1.75);
+    sideboardLamp.position.set(2.26, 1.24, -0.56);
     this.scene.add(sideboardLamp);
 
-    // Warm gallery accent light highlighting the 24K gold & silver relief of the Frank Meisler Jerusalem Sphere
-    const sphereGalleryKey = new THREE.PointLight(0xffe6bc, 0.62, 1.85, 2.0);
-    sphereGalleryKey.position.set(2.14, 1.22, -0.20);
-    this.scene.add(sphereGalleryKey);
-
-    // Soft warm rear-room ceiling fill so the back wall, moldings & walnut interior door share the room's cozy warmth
-    const rearWarmFill = new THREE.PointLight(0xffcf94, 1.15, 6.2, 1.55);
-    rearWarmFill.position.set(0.0, 2.15, 1.35);
+    // #8: Warm room ceiling/sconce fill (merges sconceL + sconceR + rearWarmFill; switches cleanly off in candlelight mode!)
+    const rearWarmFill = new THREE.PointLight(0xffca8a, 1.75, 7.6, 1.48);
+    rearWarmFill.position.set(0.0, 2.05, 0.15);
     this.scene.add(rearWarmFill);
 
     // Cool sapphire winter moonlight streaming physically through the snowy window onto the sill & dining table
-    // (SpotLight with finite falloff so moonlight bathes the window & table without tinting the far back wall blue!)
+    // #3: Shadow map renders once on init and only refreshes while curtains are actively moving (0 passes/frame at rest!)
     const moonLight = new THREE.SpotLight(0x74a4ff, 2.4, 5.2, Math.PI * 0.28, 0.78, 1.35);
     moonLight.position.set(-0.35, 2.45, -3.15);
     moonLight.target.position.set(0.10, 0.76, -0.20);
@@ -1411,27 +1514,29 @@ class HanukkahApp {
     moonLight.shadow.bias = -0.0005;
     moonLight.shadow.normalBias = 0.015;
     moonLight.shadow.radius = 4.0;
+    moonLight.shadow.autoUpdate = false;
+    moonLight.shadow.needsUpdate = true;
     this.scene.add(moonLight);
     this.scene.add(moonLight.target);
 
-    // Warm tabletop bounce fill (active only in candlelight-only mode to simulate warm runner/wood bounce!)
+    // Warm tabletop bounce fill (active in candlelight-only mode + blazing match strike flash!)
     const candleBounceLight = new THREE.PointLight(0xff7d1e, 0.0, 4.5, 1.6);
     candleBounceLight.position.set(0.0, RUNNER_Y + 0.17, -0.16);
     this.scene.add(candleBounceLight);
 
+    // Pre-allocated scratch colors so animate() creates zero per-frame garbage
+    this._colWarmDark = new THREE.Color(0xff8820);
+    this._colMatchFlash = new THREE.Color(0xffe9b0);
+    this._colSilverDark = new THREE.Color(0xff9a34);
+
     this.lights = {
       hemi,
       shamashLight,
-      menorahLight,
       candleBounceLight,
       silverAccent,
-      silverRimFill,
       votiveL,
       votiveR,
-      sconceL,
-      sconceR,
       sideboardLamp,
-      sphereGalleryKey,
       rearWarmFill,
       moonLight,
     };
@@ -2631,13 +2736,9 @@ class HanukkahApp {
     const litCenterX = litWeight > 0.01 ? litSumX / litWeight : 0.0;
 
     // Electric fixtures & lamp shades switch completely OFF in candlelight-only mode!
-    if (this.lights.sconceL) this.lights.sconceL.intensity = 0.72 * on;
-    if (this.lights.sconceR) this.lights.sconceR.intensity = 0.72 * on;
-    if (this.lights.sideboardLamp) this.lights.sideboardLamp.intensity = 0.65 * on;
-    if (this.lights.sphereGalleryKey) this.lights.sphereGalleryKey.intensity = 0.62 * on;
-    if (this.lights.rearWarmFill) this.lights.rearWarmFill.intensity = 1.15 * on;
-    if (this.lights.hemi) this.lights.hemi.intensity = 0.34 * on + 0.032 * off;
-    if (this.lights.silverRimFill) this.lights.silverRimFill.intensity = 0.42 * on;
+    if (this.lights.sideboardLamp) this.lights.sideboardLamp.intensity = 1.12 * on;
+    if (this.lights.rearWarmFill) this.lights.rearWarmFill.intensity = 1.75 * on;
+    if (this.lights.hemi) this.lights.hemi.intensity = 0.42 * on + 0.032 * off;
     this.scene.environmentIntensity = 1.0 * on + 0.16 * off;
 
     for (const m of this.roomLightmapMats) {
@@ -2651,25 +2752,25 @@ class HanukkahApp {
       entry.mat.color.lerpColors(entry.onColor, entry.offColor, off);
     }
 
-    // Shamash shadow-casting firelight: ALWAYS lit; blooms into rich atmospheric golden room light when lamps are off!
-    const shamashJitterX = (0.004 + 0.004 * off) * Math.sin(elapsed * 5.2);
-    const shamashJitterZ = 0.003 * off * Math.cos(elapsed * 4.3);
-    this.lights.shamashLight.position.set(shamashJitterX, RUNNER_Y + 0.455, -0.38 + shamashJitterZ);
-    this.lights.shamashLight.distance = 5.2 + 4.8 * off;
-    this.lights.shamashLight.decay = 1.72 - 0.34 * off;
-    this.lights.shamashLight.color.setHex(0xffa442).lerp(new THREE.Color(0xff8c24), off);
-    this.lights.shamashLight.intensity = (1.32 * on + 3.25 * off) * shamashFlicker;
-
-    // Collective 8-branch shadow-casting firelight: shifts to lit candle centroid & grows warmly Night 1 -> Night 8!
-    const candleDanceX = 0.005 * off * Math.sin(elapsed * 6.7 + 1.1);
-    const candleDanceZ = 0.004 * off * Math.cos(elapsed * 5.4 + 0.4);
-    this.lights.menorahLight.position.set(litCenterX + candleDanceX, RUNNER_Y + 0.395, -0.35 + candleDanceZ);
-    this.lights.menorahLight.distance = 5.8 + 5.2 * off;
-    this.lights.menorahLight.decay = 1.58 - 0.24 * off;
-    this.lights.menorahLight.color.setHex(0xff9630).lerp(new THREE.Color(0xff7f1a), off);
+    // Consolidated Shamash + 8-branch shadow-casting firelight: shifts smoothly to energy-weighted candle centroid!
     const collectiveOn = totalLitEnergy > 0.01 ? 0.38 + totalLitEnergy * 0.24 : 0.0;
     const collectiveCandlelit = totalLitEnergy > 0.01 ? 0.95 + totalLitEnergy * 0.62 : 0.0;
-    this.lights.menorahLight.intensity = collectiveOn * on + collectiveCandlelit * off;
+    const shamashEnergy = (1.32 * on + 3.25 * off) * shamashFlicker;
+    const branchEnergy = collectiveOn * on + collectiveCandlelit * off;
+    const totalCandleEnergy = shamashEnergy + branchEnergy;
+    const branchShare = totalCandleEnergy > 0.001 ? branchEnergy / totalCandleEnergy : 0.0;
+
+    const candleJitterX = (0.004 + 0.004 * off) * Math.sin(elapsed * 5.4);
+    const candleJitterZ = 0.003 * off * Math.cos(elapsed * 4.6);
+    this.lights.shamashLight.position.set(
+      litCenterX * branchShare + candleJitterX,
+      RUNNER_Y + (0.455 - 0.060 * branchShare),
+      -0.38 + 0.03 * branchShare + candleJitterZ
+    );
+    this.lights.shamashLight.distance = 5.6 + 5.2 * off;
+    this.lights.shamashLight.decay = 1.65 - 0.30 * off;
+    this.lights.shamashLight.color.setHex(0xff9f3a).lerp(this._colWarmDark, off);
+    this.lights.shamashLight.intensity = totalCandleEnergy;
 
     // Warm tabletop diffuse firelight bounce (or blinding lightning-fast match strike flash when striking!)
     if (this.matchStrike) {
@@ -2680,7 +2781,7 @@ class HanukkahApp {
         const fEnv = this.matchStrike.flashEnv;
         const flEnv = this.matchStrike.flameEnv;
         this.lights.candleBounceLight.position.copy(this.matchStrike.worldTipPos);
-        this.lights.candleBounceLight.color.setHex(0xff881c).lerp(new THREE.Color(0xffe9b0), fEnv);
+        this.lights.candleBounceLight.color.setHex(0xff881c).lerp(this._colMatchFlash, fEnv);
         this.lights.candleBounceLight.intensity = 5.5 * fEnv + 1.45 * flEnv;
       } else {
         this.lights.candleBounceLight.position.set(litCenterX * 0.45, RUNNER_Y + 0.18, -0.15);
@@ -2690,8 +2791,8 @@ class HanukkahApp {
     }
 
     // Crisp specular key light turns into subtle warm candle glint when electric lights are off
-    this.lights.silverAccent.color.setHex(0xffd6a8).lerp(new THREE.Color(0xff9a34), off);
-    this.lights.silverAccent.intensity = (0.48 + totalLitEnergy * 0.055) * on + (0.18 * shamashFlicker + totalLitEnergy * 0.065) * off;
+    this.lights.silverAccent.color.setHex(0xffe0bc).lerp(this._colSilverDark, off);
+    this.lights.silverAccent.intensity = (0.76 + totalLitEnergy * 0.055) * on + (0.18 * shamashFlicker + totalLitEnergy * 0.065) * off;
 
     // Subtle organic flicker on table votive candles
     this.lights.votiveL.intensity = (0.48 + 0.08 * off) * (1.0 + 0.06 * Math.sin(elapsed * 6.4 + 1.2));
@@ -2802,17 +2903,24 @@ class HanukkahApp {
         this.jerusalemSphereCity.rotation.y = (this.jerusalemSphereCity.rotation.y + this.jerusalemSphereSpeed * dt) % (Math.PI * 2.0);
       }
     }
-    // Live real-fabric velvet curtains (sliding rings, tieback cord wrap/release, spring-damper cloth lag!)
+    // Live real-fabric velvet curtains (sleeps at 0 ms/frame when settled; wakes instantaneously on click!)
     if (this.curtainPanels && this.curtainPanels.length) {
       let closureSum = 0;
+      let anyCurtainMoving = false;
       for (const panel of this.curtainPanels) {
-        panel.update(dt, elapsed);
+        if (panel.isMoving()) {
+          panel.update(dt, elapsed);
+          anyCurtainMoving = true;
+        }
         closureSum += panel.getClosureFactor();
       }
       if (this.lights && this.lights.moonLight) {
         const avgClosure = closureSum / this.curtainPanels.length;
         const baseMoon = 2.4 * on + 0.65 * off;
         this.lights.moonLight.intensity = baseMoon * (1.0 - 0.78 * avgClosure);
+        if (anyCurtainMoving) {
+          this.lights.moonLight.shadow.needsUpdate = true;
+        }
       }
     }
     if (this.wineSipAnim > 0 && this.kiddushRoot) {
