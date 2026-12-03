@@ -545,11 +545,10 @@ class HanukkahApp {
   }
 
   bindFirstTouchMusic() {
-    // Music is ON by default: attempt autoplay immediately on page load, and unlock on the very first
-    // user gesture (pointer/touch/click/key) if the browser blocked immediate autoplay with sound.
-    this.musicPlayer.tryAutoplay();
-
+    // Music is ON by default: tryAutoplay() runs once the room is fully loaded, and this unlocks
+    // playback on the first user gesture (pointer/touch/click/key) if the browser still blocks autoplay.
     const onFirstGesture = (e) => {
+      if (!this.isLoaded) return;
       if (!this.musicPlayer.isPlaying || this.musicPlayer.schedulerRunning) {
         cleanup();
         return;
@@ -611,6 +610,9 @@ class HanukkahApp {
       this.initScene(assets);
       this.isLoaded = true;
       this.revealScene();
+      if (this.musicPlayer.isPlaying) {
+        this.musicPlayer.tryAutoplay();
+      }
     } catch (err) {
       if (err && err.name === 'AbortError') {
         return; // already handled by Cancel button
