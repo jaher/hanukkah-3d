@@ -1044,7 +1044,7 @@ export class PhysCloth {
  * and physically peels back / re-drapes in real time when clicked!
  */
 export class ChallahClothCover {
-  constructor(challahRoot, material, tableBounds = null) {
+  constructor(challahRoot, material, tableBounds = null, { deferPreSettle = false } = {}) {
     const W = 44;
     const H = 36;
     const width = 0.45;   // 45 cm embroidered linen cover over 24 cm braided loaf
@@ -1136,7 +1136,15 @@ export class ChallahClothCover {
     challahRoot.add(this.mesh);
 
     // Pre-settle cloth under gravity (matching demos/cloth3d.cpp dt = 1/240!) so Frame 1 is naturally draped & flat!
-    this.preSettle(340);
+    this.preSettleTarget = 340;
+    this.preSettleDone = 0;
+    this.preSettled = false;
+    this._preSettlePromise = null;
+    this._preSettleBudgetMs = 8;
+    this._preSettleDelayMs = 16;
+    if (!deferPreSettle) {
+      this.preSettle(this.preSettleTarget);
+    }
 
     // Save natural draped front-edge reference positions for smooth uncover/re-cover animation
     this.uncovered = false;
@@ -1147,9 +1155,12 @@ export class ChallahClothCover {
 
   preSettle(steps = 340) {
     const dt = 1 / 200;
-    for (let i = 0; i < steps; i++) {
+    const remaining = Math.max(0, steps - this.preSettleDone);
+    for (let i = 0; i < remaining; i++) {
       this.cloth.step(dt, 0, 0, 0);
+      this.preSettleDone += 1;
     }
+    this.preSettled = true;
     // Zero residual velocity once naturally settled
     this.cloth.prev.set(this.cloth.pos);
     this.posAttr.needsUpdate = true;
@@ -1157,7 +1168,61 @@ export class ChallahClothCover {
     this.geometry.computeBoundingSphere();
   }
 
+  /**
+   * Time-sliced async pre-settle so the 340 PBD gravity steps never hang the main thread.
+   * Safe to call multiple times: calling again with a tighter delay accelerates an in-flight settle.
+   */
+  preSettleAsync({ budgetMs = 10, yieldDelayMs = 0 } = {}) {
+    if (this.preSettled) return Promise.resolve();
+    this._preSettleBudgetMs = Math.max(this._preSettleBudgetMs, budgetMs);
+    this._preSettleDelayMs = Math.min(this._preSettleDelayMs, yieldDelayMs);
+    if (this._preSettlePromise) return this._preSettlePromise;
+
+    const dt = 1 / 200;
+    const yieldTurn = (delayMs) => {
+      if (delayMs > 0) {
+        return new Promise((resolve) => setTimeout(resolve, delayMs));
+      }
+      if (typeof MessageChannel !== 'undefined') {
+        return new Promise((resolve) => {
+          const ch = new MessageChannel();
+          ch.port1.onmessage = () => resolve();
+          ch.port2.postMessage(null);
+        });
+      }
+      return new Promise((resolve) => setTimeout(resolve, 0));
+    };
+
+    this._preSettlePromise = (async () => {
+      while (!this.preSettled && this.preSettleDone < this.preSettleTarget) {
+        const tStart = performance.now();
+        do {
+          this.cloth.step(dt, 0, 0, 0);
+          this.preSettleDone += 1;
+        } while (
+          this.preSettleDone < this.preSettleTarget &&
+          performance.now() - tStart < this._preSettleBudgetMs
+        );
+        if (this.preSettleDone >= this.preSettleTarget) break;
+        await yieldTurn(this._preSettleDelayMs);
+      }
+      if (!this.preSettled) {
+        this.preSettled = true;
+        this.cloth.prev.set(this.cloth.pos);
+        this.posAttr.needsUpdate = true;
+        this.normAttr.needsUpdate = true;
+        this.geometry.computeBoundingSphere();
+      }
+      this._preSettlePromise = null;
+    })();
+
+    return this._preSettlePromise;
+  }
+
   setUncovered(uncover) {
+    if (!this.preSettled) {
+      this.preSettle(this.preSettleTarget);
+    }
     this.uncovered = uncover;
     this.animTime = 0;
     this.settleTime = 0;

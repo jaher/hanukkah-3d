@@ -27,6 +27,12 @@ import { CandleWaxDripSystem } from './wax-drips.js?v=20261202-01';
 const ASSET_VERSION = '20261202-01';
 const vUrl = (path) => `${path}?v=${ASSET_VERSION}`;
 
+function yieldMainThread() {
+  // Yield via setTimeout(0) so Chromium's input queue, compositor paint, and
+  // Page-Unresponsive hang watchdog are always serviced between heavy GPU/CPU steps.
+  return new Promise((resolve) => setTimeout(resolve, 0));
+}
+
 // Exact world heights matching Blender exports (1 unit = 1 meter)
 const TABLE_Z = -0.35;
 const TABLE_Y = 0.760;
@@ -204,7 +210,7 @@ const DREIDEL_OUTCOMES = [
  */
 function buildHanukkahEnvironment(renderer) {
   const pmrem = new THREE.PMREMGenerator(renderer);
-  pmrem.compileEquirectangularShader();
+  pmrem.compileCubemapShader();
 
   const envScene = new THREE.Scene();
   envScene.background = new THREE.Color(0x060a14);
@@ -386,6 +392,7 @@ class HanukkahApp {
 
     this.loader = new GatedAssetLoader(ASSET_MANIFEST);
     this.isLoaded = false;
+    this.loadSessionId = 0;
     this.mode = 'auto'; // 'auto' or 'manual'
     this.activeNight = 0; // 0..8 (0 = shamash only)
     this.nowOverride = null;
@@ -580,6 +587,7 @@ class HanukkahApp {
   bindLoadingUI() {
     if (this.btnCancel) {
       this.btnCancel.addEventListener('click', () => {
+        this.loadSessionId += 1;
         this.loader.cancel();
         if (this.loadingStatus) {
           this.loadingStatus.textContent = 'Loading cancelled. Click Retry Load whenever you are ready.';
@@ -598,6 +606,7 @@ class HanukkahApp {
   }
 
   async startLoad() {
+    const loadId = ++this.loadSessionId;
     this.loadingStatus.classList.remove('error');
     this.loadingStatus.textContent = 'Loading 3D room, sterling silver hanukkiah & Judaica…';
     this.btnCancel.hidden = false;
@@ -606,8 +615,12 @@ class HanukkahApp {
 
     try {
       const assets = await this.loader.loadAll((p) => this.updateProgress(p));
+      if (loadId !== this.loadSessionId) return;
       this.loadingStatus.textContent = 'Assembling lighting & shaders…';
-      this.initScene(assets);
+      await yieldMainThread();
+      if (loadId !== this.loadSessionId) return;
+      await this.initScene(assets, loadId);
+      if (loadId !== this.loadSessionId) return;
       this.isLoaded = true;
       this.revealScene();
       if (this.musicPlayer.isPlaying) {
@@ -639,12 +652,193 @@ class HanukkahApp {
       this.hud.classList.remove('hidden');
     }
     this.clock.start();
-    this.animate();
+    // Defer the first live render to the next animation frame so overlay dismissal paints cleanly first
+    requestAnimationFrame(() => this.animate());
+
+    // On non-Shabbat loads, gently pre-settle the hidden challah cover off the load path in tiny idle slices
+    if (this.challahCloth && !this.challahCloth.preSettled) {
+      window.setTimeout(() => {
+        if (this.challahCloth && !this.challahCloth.preSettled) {
+          this.challahCloth.preSettleAsync({ budgetMs: 8, yieldDelayMs: 16 });
+        }
+      }, 600);
+    }
   }
 
-  initScene(assets) {
+  async warmUpShadersAndTextures(loadId) {
+    if (!this.renderer || !this.scene || !this.camera) return;
+    const isAborted = () => loadId !== this.loadSessionId;
+
+    // 1. Collect unique textures and one representative mesh per unique material
+    const textures = new Set();
+    const repMeshes = [];
+    const opaqueRepMeshes = [];
+    let hasTransmissive = false;
+    const seenMaterials = new Set();
+    this.scene.traverse((obj) => {
+      if (!(obj.isMesh || obj.isPoints || obj.isLine || obj.isSprite) || !obj.material) return;
+      const mats = Array.isArray(obj.material) ? obj.material : [obj.material];
+      let hasNewMat = false;
+      let hasOpaqueNewMat = false;
+      for (const m of mats) {
+        if (!m) continue;
+        if (m.transmission > 0) hasTransmissive = true;
+        if (!seenMaterials.has(m.uuid)) {
+          seenMaterials.add(m.uuid);
+          hasNewMat = true;
+          if (!m.transparent && !(m.transmission > 0)) {
+            hasOpaqueNewMat = true;
+          }
+        }
+        for (const k of ['map', 'normalMap', 'roughnessMap', 'metalnessMap', 'aoMap', 'emissiveMap', 'bumpMap', 'lightMap']) {
+          const t = m[k];
+          if (t && t.isTexture) textures.add(t);
+        }
+      }
+      if (hasNewMat) repMeshes.push(obj);
+      if (hasOpaqueNewMat) opaqueRepMeshes.push(obj);
+    });
+
+    // Upload textures progressively (time-sliced & 1-at-a-time for >=512px maps) so
+    // shared-memory integrated GPUs never stall the main thread during texImage2D + mipmap generation
+    let texInSlice = 0;
+    let sliceStart = performance.now();
+    for (const tex of textures) {
+      if (isAborted()) return;
+      this.renderer.initTexture(tex);
+      texInSlice += 1;
+      const img = tex.image;
+      const maxDim = img ? Math.max(img.width || 0, img.height || 0) : 0;
+      if (maxDim >= 512 || texInSlice >= 2 || performance.now() - sliceStart >= 12) {
+        await yieldMainThread();
+        texInSlice = 0;
+        sliceStart = performance.now();
+      }
+    }
+    if (isAborted()) return;
+
+    const gl = this.renderer.getContext();
+    const hasParallel = Boolean(gl && gl.getExtension('KHR_parallel_shader_compile'));
+    const finalizedPrograms = new Set();
+
+    const finalizeNewPrograms = async (startIdx) => {
+      const programs = this.renderer.info.programs || [];
+      const newlyAdded = [];
+      for (let i = startIdx; i < programs.length; i++) {
+        const prog = programs[i];
+        if (prog && !finalizedPrograms.has(prog)) {
+          newlyAdded.push(prog);
+        }
+      }
+      if (newlyAdded.length === 0) return;
+
+      if (hasParallel) {
+        const pending = new Set(newlyAdded);
+        while (pending.size > 0) {
+          if (isAborted()) return;
+          for (const prog of Array.from(pending)) {
+            if (typeof prog.isReady !== 'function' || prog.isReady()) {
+              pending.delete(prog);
+            }
+          }
+          if (pending.size > 0) {
+            await new Promise((resolve) => setTimeout(resolve, 8));
+          }
+        }
+      }
+
+      for (const prog of newlyAdded) {
+        if (isAborted()) return;
+        if (typeof prog.getUniforms === 'function') {
+          prog.getUniforms();
+        }
+        finalizedPrograms.add(prog);
+        await yieldMainThread();
+      }
+    };
+
+    const compileMeshListProgressively = async (meshList) => {
+      const startProgramCount = (this.renderer.info.programs || []).length;
+      if (hasParallel) {
+        let newSinceYield = 0;
+        let checkedSinceYield = 0;
+        for (let i = 0; i < meshList.length; i++) {
+          if (isAborted()) return;
+          const beforeCount = (this.renderer.info.programs || []).length;
+          this.renderer.compile(meshList[i], this.camera, this.scene);
+          const added = (this.renderer.info.programs || []).length - beforeCount;
+          if (added > 0) {
+            newSinceYield += added;
+          }
+          checkedSinceYield += 1;
+          // Yield after every 2 newly translated shaders even with KHR_parallel_shader_compile
+          // so GLSL->HLSL translation on ANGLE/D3D11 integrated GPUs never stalls the main thread
+          if (newSinceYield >= 2 || checkedSinceYield >= 12) {
+            await yieldMainThread();
+            newSinceYield = 0;
+            checkedSinceYield = 0;
+          }
+        }
+        await finalizeNewPrograms(startProgramCount);
+      } else {
+        let sinceYield = 0;
+        for (let i = 0; i < meshList.length; i++) {
+          if (isAborted()) return;
+          const beforeCount = (this.renderer.info.programs || []).length;
+          this.renderer.compile(meshList[i], this.camera, this.scene);
+          const afterCount = (this.renderer.info.programs || []).length;
+          if (afterCount > beforeCount) {
+            await yieldMainThread();
+            await finalizeNewPrograms(beforeCount);
+            sinceYield = 0;
+          } else {
+            sinceYield += 1;
+            if (sinceYield >= 12) {
+              await yieldMainThread();
+              sinceYield = 0;
+            }
+          }
+        }
+      }
+    };
+
+    // 2. Progressively compile & finalize main-pass shaders (1 new program per macrotask turn)
+    await compileMeshListProgressively(repMeshes);
+    if (isAborted()) return;
+
+    // 3. If any transmissive material exists (KosherWine), Three.js's renderTransmissionPass renders
+    // opaque meshes into an offscreen linear target with NoToneMapping (distinct program cache keys).
+    // Match Three.js's exact HalfFloat/UnsignedByte fallback for integrated GPUs lacking half-float FBOs.
+    if (hasTransmissive && opaqueRepMeshes.length > 0) {
+      const hasHalfFloat = Boolean(
+        this.renderer.extensions.has('EXT_color_buffer_half_float') ||
+        this.renderer.extensions.has('EXT_color_buffer_float')
+      );
+      const dummyRT = new THREE.WebGLRenderTarget(1, 1, {
+        type: hasHalfFloat ? THREE.HalfFloatType : THREE.UnsignedByteType,
+        colorSpace: THREE.ColorManagement.workingColorSpace,
+      });
+      const prevRT = this.renderer.getRenderTarget();
+      const prevToneMapping = this.renderer.toneMapping;
+      try {
+        this.renderer.setRenderTarget(dummyRT);
+        this.renderer.toneMapping = THREE.NoToneMapping;
+        await compileMeshListProgressively(opaqueRepMeshes);
+      } finally {
+        this.renderer.toneMapping = prevToneMapping;
+        this.renderer.setRenderTarget(prevRT);
+        dummyRT.dispose();
+      }
+    }
+  }
+
+  async initScene(assets, loadId = this.loadSessionId) {
+    const isAborted = () => loadId !== this.loadSessionId;
+
     // 0. Bind deduplicated shared textures (#1), clear no-op metalnessMaps (#7), and audit MeshPhysicalMaterials (#6)
     optimizeLoadedAssets(assets);
+    await yieldMainThread();
+    if (isAborted()) return;
 
     // 1. Renderer setup — photorealistic ACES Filmic tone mapping + PCF Soft Shadows
     this.renderer = new THREE.WebGLRenderer({
@@ -659,12 +853,16 @@ class HanukkahApp {
     this.renderer.toneMappingExposure = 1.12;
     this.renderer.shadowMap.enabled = true;
     this.renderer.shadowMap.type = THREE.PCFSoftShadowMap;
+    await yieldMainThread();
+    if (isAborted()) return;
 
     // 2. Scene & Environment IBL
     this.scene = new THREE.Scene();
     this.scene.background = new THREE.Color(0x060b18);
     this.scene.environment = buildHanukkahEnvironment(this.renderer);
     this.scene.environmentIntensity = 1.05;
+    await yieldMainThread();
+    if (isAborted()) return;
 
     // 3. Camera & Damped OrbitControls (near = 0.08 for crisp depth precision & zero window z-fighting!)
     // Responsive FOV widens smoothly on tall portrait phones & foldable cover screens so the entire table frames beautifully!
@@ -899,9 +1097,13 @@ class HanukkahApp {
       }
     });
     this.scene.add(tableRoot);
+    await yieldMainThread();
+    if (isAborted()) return;
 
     // 6. Winter Night Exterior Panorama + Falling 3D Snow
     this.winterExterior = createWinterNightExterior(this.scene, assets.textures.winter_backdrop);
+    await yieldMainThread();
+    if (isAborted()) return;
 
     // 7. Hero Centerpiece — Ornate 925 Sterling Silver Hanukkiah
     const hanukkiahRoot = assets.models.hanukkiah.scene;
@@ -987,6 +1189,8 @@ class HanukkahApp {
         });
       }
     }
+    await yieldMainThread();
+    if (isAborted()) return;
 
     // 8. Place All Traditional Judaica Props Flush on Table / Runner / Walls
     const enableShadows = (root, envBoost = 1.15, cast = true) => {
@@ -1308,7 +1512,7 @@ class HanukkahApp {
       apronMaxZ: TABLE_Z + 0.418,
       apronBotY: 0.640,
       floorY: 0.0,
-    });
+    }, { deferPreSettle: true });
     this.registerInteractive(challah, 'challah');
 
     // Hanukkah Matchbox (hollow sleeve + sliding drawer with interior matches + spare candles)
@@ -1327,12 +1531,14 @@ class HanukkahApp {
     this.scene.add(candleBox);
 
     // Twin Frosted Cobalt & Silver Votive Candle Holders with Warm Lit Flames (clickable flame flare!)
+    // Clone BEFORE mutating/registering interactive userData so Object3D.copy() never serializes flame meshes via JSON!
+    const votiveModels = [assets.models.votive.scene, assets.models.votive.scene.clone()];
     const votivePositions = [
       new THREE.Vector3(-0.69, RUNNER_Y, -0.48),
       new THREE.Vector3(0.71, TABLE_Y, -0.14),
     ];
     votivePositions.forEach((vPos, idx) => {
-      const vObj = enableShadows(idx === 0 ? assets.models.votive.scene : assets.models.votive.scene.clone(), 1.25);
+      const vObj = enableShadows(votiveModels[idx], 1.25);
       vObj.position.copy(vPos);
       vObj.traverse((c) => {
         if (c.isMesh && c.material && c.material.name && c.material.name.includes('Glass')) {
@@ -1435,6 +1641,8 @@ class HanukkahApp {
     }
 
     // 9. Photorealistic Dynamic Lighting Rig (Warm Candlelight + Cool Winter Moonlight)
+    await yieldMainThread();
+    if (isAborted()) return;
     this.setupLighting();
 
     // 10. Wire HUD controls, keyboard shortcuts, interactive Maccabees Storybook, and URL query parameters
@@ -1461,6 +1669,15 @@ class HanukkahApp {
     this.applyInitialStateFromURL();
 
     window.addEventListener('resize', () => this.onResize());
+
+    // If loading directly onto a Shabbat night, time-slice the challah drape before reveal so Frame 1 is draped without hanging
+    if (this.challahRoot && this.challahRoot.visible && this.challahCloth && !this.challahCloth.preSettled) {
+      await this.challahCloth.preSettleAsync({ budgetMs: 10, yieldDelayMs: 0 });
+      if (isAborted()) return;
+    }
+
+    // 11. Progressively warm up textures & WebGL shader programs so Frame 1 never hangs the tab
+    await this.warmUpShadersAndTextures(loadId);
   }
 
   setupLighting() {
@@ -1594,6 +1811,9 @@ class HanukkahApp {
     const isShabbat = isShabbatForSelection(n, this.mode, this.getEffectiveNow(), this.previewYear);
     if (this.challahRoot) {
       this.challahRoot.visible = isShabbat;
+      if (isShabbat && this.isLoaded && this.challahCloth && !this.challahCloth.preSettled) {
+        this.challahCloth.preSettleAsync({ budgetMs: 12, yieldDelayMs: 0 });
+      }
     }
     if (isShabbat && this.roomLightsOff) {
       this.roomLightsOff = false;
