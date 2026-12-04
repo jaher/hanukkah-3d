@@ -511,11 +511,6 @@ button {
   letter-spacing: 0.02em;
 }
 
-.tradition-hint {
-  font-size: 11.5px;
-  color: var(--text-muted);
-}
-
 .night-controls {
   display: flex;
   align-items: center;
@@ -772,10 +767,6 @@ button {
     font-size: 13px;
   }
 
-  .tradition-hint {
-    display: none;
-  }
-
   .night-controls {
     display: grid;
     grid-template-columns: repeat(5, minmax(0, 1fr));
@@ -943,10 +934,6 @@ button {
 
   .night-label {
     font-size: 12px;
-  }
-
-  .tradition-hint {
-    display: none;
   }
 
   .night-controls {
