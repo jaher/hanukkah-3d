@@ -452,6 +452,9 @@ class HanukkahApp {
       outcome: null,
     };
     this.toastTimer = null;
+    this._toastAnchor = null;
+    this.hanukkiahRoot = null;
+    this.rebbePortraitRoot = null;
 
     // Interactive sufganiyot bite states + latkes + oozing jam drips & kiddush cup wine sip state
     this.sufganiyotItems = []; // [{ id, states: [obj0..obj3], state: 0..4, popTimer: 0, drips: [] }]
@@ -1107,6 +1110,7 @@ class HanukkahApp {
 
     // 7. Hero Centerpiece — Ornate 925 Sterling Silver Hanukkiah
     const hanukkiahRoot = assets.models.hanukkiah.scene;
+    this.hanukkiahRoot = hanukkiahRoot;
     hanukkiahRoot.position.set(0.0, RUNNER_Y, -0.40);
     hanukkiahRoot.traverse((obj) => {
       if (!obj.isMesh) return;
@@ -1562,6 +1566,7 @@ class HanukkahApp {
     // Respectful Ornate Baroque Gilded Framed Portrait of the Lubavitcher Rebbe (centered inside UpperWallFrame_L at X = -1.94!)
     // Flush against the far back wall with Cycles AO lightmap — skip dynamic shadow casting (saves 27.7k tris x 6 cube faces/frame!)
     const rebbePortrait = enableShadows(assets.models.rebbe_portrait.scene, 1.35, false);
+    this.rebbePortraitRoot = rebbePortrait;
     rebbePortrait.position.set(-1.94, 1.44, -2.18);
     rebbePortrait.traverse((obj) => {
       if (obj.isMesh && obj.name.includes('Portrait_Glass')) {
@@ -1913,6 +1918,7 @@ class HanukkahApp {
       this.controls.target.copy(preset.target);
       this.controls.update();
       this.enforceCameraInsideRoom(0, true);
+      this.repositionVisibleToast();
       return;
     }
 
@@ -2165,7 +2171,7 @@ class HanukkahApp {
         st.active = false;
         rig.fallen = true;
         this.updateDreidelPose(rig, flatTilt, st.targetSpin, st.endPrecession, 0.0);
-        this.showDreidelToast(st.outcome);
+        this.showDreidelToast(st.outcome, rig.pivot);
       } else {
         this.updateDreidelPose(rig, tilt, spinAngle, precAngle, 0.0);
       }
@@ -2621,7 +2627,7 @@ class HanukkahApp {
       '✡',
       'The Lubavitcher Rebbe',
       '"B\'simcha u\'v\'tuv levav…" — With joy and gladness of heart (click portrait or Stop to end)',
-      { persistent: true, stoppable: true }
+      { persistent: true, stoppable: true, anchor: { root: this.rebbePortraitRoot, type: 'rebbe_portrait' } }
     );
     this.sfx
       .playRebbeSpeech({
@@ -2658,16 +2664,236 @@ class HanukkahApp {
     const stopBtn = document.getElementById('btn-toast-stop');
     if (stopBtn) stopBtn.classList.add('hidden');
     if (showStoppedNote) {
-      this.showActionToast('✡', 'The Lubavitcher Rebbe', 'Audio stopped — click the portrait anytime to listen again');
+      this.showActionToast(
+        '✡',
+        'The Lubavitcher Rebbe',
+        'Audio stopped — click the portrait anytime to listen again',
+        { anchor: { root: this.rebbePortraitRoot, type: 'rebbe_portrait' } }
+      );
     } else {
       const toast = document.getElementById('dreidel-toast');
       if (toast) toast.classList.add('hidden');
     }
   }
 
-  showActionToast(symbol, title, detail, { persistent = false, stoppable = false } = {}) {
+  /** Project a 3D Object3D's bounding box into viewport screen pixels (null if off-screen). */
+  projectObjectScreenRect(rootObj, { pad = 12, extraTopMeters = 0, includeHidden = false } = {}) {
+    if (!rootObj || !this.camera) return null;
+    this.camera.updateMatrixWorld(true);
+    rootObj.updateMatrixWorld(true);
+
+    const worldBox = new THREE.Box3();
+    const tmpBox = new THREE.Box3();
+    let hasMesh = false;
+    const collect = (allowHidden) => {
+      rootObj.traverse((o) => {
+        if (!o.isMesh || !o.geometry || (!allowHidden && !o.visible)) return;
+        if (!o.geometry.boundingBox) o.geometry.computeBoundingBox();
+        tmpBox.copy(o.geometry.boundingBox).applyMatrix4(o.matrixWorld);
+        if (!hasMesh) {
+          worldBox.copy(tmpBox);
+          hasMesh = true;
+        } else {
+          worldBox.union(tmpBox);
+        }
+      });
+    };
+    collect(includeHidden);
+    if (!hasMesh && !includeHidden) collect(true);
+    if (!hasMesh || worldBox.isEmpty()) return null;
+    if (extraTopMeters > 0) worldBox.max.y += extraTopMeters;
+
+    const W = window.innerWidth;
+    const H = window.innerHeight;
+    const v = new THREE.Vector3();
+    let minX = Infinity;
+    let maxX = -Infinity;
+    let minY = Infinity;
+    let maxY = -Infinity;
+    let anyInFront = false;
+
+    const xs = [worldBox.min.x, (worldBox.min.x + worldBox.max.x) * 0.5, worldBox.max.x];
+    const ys = [worldBox.min.y, (worldBox.min.y + worldBox.max.y) * 0.5, worldBox.max.y];
+    const zs = [worldBox.min.z, (worldBox.min.z + worldBox.max.z) * 0.5, worldBox.max.z];
+    for (let ix = 0; ix < 3; ix++) {
+      for (let iy = 0; iy < 3; iy++) {
+        for (let iz = 0; iz < 3; iz++) {
+          v.set(xs[ix], ys[iy], zs[iz]).project(this.camera);
+          if (v.z > 1.0) continue;
+          anyInFront = true;
+          const sx = (v.x * 0.5 + 0.5) * W;
+          const sy = (-v.y * 0.5 + 0.5) * H;
+          if (sx < minX) minX = sx;
+          if (sx > maxX) maxX = sx;
+          if (sy < minY) minY = sy;
+          if (sy > maxY) maxY = sy;
+        }
+      }
+    }
+    if (!anyInFront || maxX < 0 || minX > W || maxY < 0 || minY > H) return null;
+
+    const left = Math.max(0, minX - pad);
+    const right = Math.min(W, maxX + pad);
+    const top = Math.max(0, minY - pad);
+    const bottom = Math.min(H, maxY + pad);
+    return { left, top, right, bottom, cx: (left + right) * 0.5, cy: (top + bottom) * 0.5 };
+  }
+
+  /**
+   * Dynamically place #dreidel-toast near the clicked object while guaranteeing zero overlap
+   * with both the hanukkiah (including flames) and the clicked object across all views & viewports.
+   */
+  positionActionToast(anchorOverride = null) {
     const toast = document.getElementById('dreidel-toast');
     if (!toast) return;
+
+    const W = window.innerWidth;
+    const H = window.innerHeight;
+    const isMobile = W <= 720;
+    const marginX = isMobile ? 8 : 14;
+    const marginY = isMobile ? 4 : 8;
+
+    const hudHidden = this.hud && this.hud.classList.contains('hidden');
+    const hdrEl = !hudHidden ? document.querySelector('.hud-header') : null;
+    const ftrEl = !hudHidden ? document.querySelector('.hud-footer') : null;
+    const hdrRect = hdrEl ? hdrEl.getBoundingClientRect() : null;
+    const ftrRect = ftrEl ? ftrEl.getBoundingClientRect() : null;
+
+    const safe = {
+      left: marginX,
+      right: W - marginX,
+      top: hdrRect && hdrRect.height > 0 ? Math.max(marginY, hdrRect.bottom + marginY) : marginY,
+      bottom: ftrRect && ftrRect.height > 0 ? Math.min(H - marginY, ftrRect.top - marginY) : H - marginY,
+    };
+
+    const toastW = Math.min(toast.offsetWidth || 280, Math.max(120, safe.right - safe.left));
+    const toastH = Math.min(toast.offsetHeight || 56, Math.max(40, safe.bottom - safe.top));
+    const maxLeft = Math.max(safe.left, safe.right - toastW);
+    const maxTop = Math.max(safe.top, safe.bottom - toastH);
+    const clampX = (x) => Math.max(safe.left, Math.min(maxLeft, x));
+    const clampY = (y) => Math.max(safe.top, Math.min(maxTop, y));
+
+    const hanPad = isMobile ? 6 : 14;
+    const hanRect = this.projectObjectScreenRect(this.hanukkiahRoot, { pad: hanPad, extraTopMeters: 0.08 });
+    const anchor = anchorOverride || this._toastAnchor || null;
+
+    let targetRect = null;
+    if (anchor) {
+      const isHanukkiahClick = anchor.type === 'candle' || anchor.type === 'hanukkiah_body';
+      const isBroadSurface = anchor.type === 'window_glass' || anchor.type === 'lamps' || anchor.type === 'curtain';
+      // Keep the whole latke plate or sufganiyot platter clear when clicking an individual piece
+      const targetObj =
+        anchor.type === 'latke' && this.latkesRoot
+          ? this.latkesRoot
+          : anchor.type === 'sufganiyah' && this.sufganiyotRoot
+          ? this.sufganiyotRoot
+          : anchor.root;
+      if (isHanukkiahClick && hanRect) {
+        targetRect = hanRect;
+      } else if (targetObj && !isBroadSurface) {
+        const proj = this.projectObjectScreenRect(targetObj, { pad: 12 });
+        const safeArea = Math.max(1, (safe.right - safe.left) * (safe.bottom - safe.top));
+        if (proj && (proj.right - proj.left) * (proj.bottom - proj.top) < safeArea * 0.45) {
+          targetRect = proj;
+        }
+      }
+      if (!targetRect && typeof anchor.x === 'number' && typeof anchor.y === 'number') {
+        const half = 28;
+        targetRect = {
+          left: Math.max(0, anchor.x - half),
+          right: Math.min(W, anchor.x + half),
+          top: Math.max(0, anchor.y - half),
+          bottom: Math.min(H, anchor.y + half),
+          cx: anchor.x,
+          cy: anchor.y,
+        };
+      }
+    }
+
+    const ax = anchor && typeof anchor.x === 'number' ? anchor.x : targetRect ? targetRect.cx : safe.left + toastW * 0.5;
+    const ay = anchor && typeof anchor.y === 'number' ? anchor.y : targetRect ? targetRect.cy : safe.bottom - toastH * 0.5;
+    const gap = 12;
+
+    const candidates = [];
+    const addCand = (x, y, bias = 0) => {
+      candidates.push({ x: clampX(x), y: clampY(y), bias });
+    };
+
+    if (targetRect) {
+      // Natural side-by-side & vertical anchors around the clicked object
+      addCand(targetRect.right + gap, ay - toastH * 0.5, 0);
+      addCand(targetRect.left - gap - toastW, ay - toastH * 0.5, 0);
+      addCand(ax - toastW * 0.5, targetRect.top - gap - toastH, 6);
+      addCand(ax - toastW * 0.5, targetRect.bottom + gap, 8);
+      // Edge-aligned above/below & diagonals for tight corners
+      addCand(targetRect.left, targetRect.top - gap - toastH, 12);
+      addCand(targetRect.right - toastW, targetRect.top - gap - toastH, 12);
+      addCand(targetRect.left, targetRect.bottom + gap, 14);
+      addCand(targetRect.right - toastW, targetRect.bottom + gap, 14);
+      addCand(targetRect.right + gap, targetRect.top, 16);
+      addCand(targetRect.left - gap - toastW, targetRect.top, 16);
+      addCand(targetRect.right + gap, targetRect.bottom - toastH, 16);
+      addCand(targetRect.left - gap - toastW, targetRect.bottom - toastH, 16);
+    }
+
+    if (hanRect) {
+      // Explicitly clear spots beside, above, and below the hanukkiah
+      addCand(hanRect.right + gap, ay - toastH * 0.5, 18);
+      addCand(hanRect.left - gap - toastW, ay - toastH * 0.5, 18);
+      addCand(hanRect.right + gap, safe.bottom - toastH, 24);
+      addCand(hanRect.left - gap - toastW, safe.bottom - toastH, 24);
+      addCand((safe.left + safe.right - toastW) * 0.5, hanRect.top - gap - toastH, 22);
+      addCand((safe.left + safe.right - toastW) * 0.5, hanRect.bottom + gap, 22);
+    }
+
+    // Safe corner & top/bottom edge fallbacks
+    addCand(safe.left, safe.bottom - toastH, 30);
+    addCand(safe.right - toastW, safe.bottom - toastH, 30);
+    addCand(safe.left, safe.top, 32);
+    addCand(safe.right - toastW, safe.top, 32);
+    addCand((safe.left + safe.right - toastW) * 0.5, safe.bottom - toastH, 34);
+    addCand((safe.left + safe.right - toastW) * 0.5, safe.top, 34);
+
+    const overlapArea = (c, r) => {
+      if (!r) return 0;
+      const ox = Math.max(0, Math.min(c.x + toastW, r.right) - Math.max(c.x, r.left));
+      const oy = Math.max(0, Math.min(c.y + toastH, r.bottom) - Math.max(c.y, r.top));
+      return ox * oy;
+    };
+
+    let best = candidates[0];
+    let bestScore = Infinity;
+    for (const c of candidates) {
+      const hanOvl = overlapArea(c, hanRect);
+      const tgtOvl = targetRect && targetRect !== hanRect ? overlapArea(c, targetRect) : 0;
+      const cx = c.x + toastW * 0.5;
+      const cy = c.y + toastH * 0.5;
+      const dist = Math.hypot(cx - ax, cy - ay);
+      // Strictly avoid hanukkiah first, avoid clicked object second, then choose closest natural spot
+      const score = hanOvl * 10000 + tgtOvl * 1000 + dist + c.bias;
+      if (score < bestScore) {
+        bestScore = score;
+        best = c;
+      }
+    }
+
+    toast.style.left = `${Math.round(best.x)}px`;
+    toast.style.top = `${Math.round(best.y)}px`;
+  }
+
+  repositionVisibleToast() {
+    const toast = document.getElementById('dreidel-toast');
+    if (toast && !toast.classList.contains('hidden')) {
+      this.positionActionToast();
+    }
+  }
+
+  showActionToast(symbol, title, detail, { persistent = false, stoppable = false, anchor = null } = {}) {
+    const toast = document.getElementById('dreidel-toast');
+    if (!toast) return;
+    if (anchor) {
+      this._toastAnchor = anchor;
+    }
     const letterEl = document.getElementById('dreidel-letter');
     const nameEl = document.getElementById('dreidel-name');
     const meaningEl = document.getElementById('dreidel-meaning');
@@ -2676,6 +2902,7 @@ class HanukkahApp {
     if (nameEl) nameEl.textContent = title;
     if (meaningEl) meaningEl.textContent = detail;
     if (stopBtn) stopBtn.classList.toggle('hidden', !stoppable);
+    this.positionActionToast(anchor);
     toast.classList.remove('hidden');
     if (this.toastTimer) {
       clearTimeout(this.toastTimer);
@@ -2686,8 +2913,9 @@ class HanukkahApp {
     }
   }
 
-  showDreidelToast(outcome) {
-    this.showActionToast(outcome.letter, outcome.name, outcome.meaning);
+  showDreidelToast(outcome, dreidelRoot = null) {
+    const anchor = dreidelRoot ? { root: dreidelRoot, type: 'dreidel' } : null;
+    this.showActionToast(outcome.letter, outcome.name, outcome.meaning, { anchor });
   }
 
   bindHUD() {
@@ -2771,11 +2999,11 @@ class HanukkahApp {
       return true;
     };
 
-    const findInteractiveInfo = (obj) => {
+    const findInteractiveHit = (obj) => {
       let cur = obj;
       while (cur) {
         if (cur.userData && cur.userData.interactive) {
-          return cur.userData.interactive;
+          return { info: cur.userData.interactive, root: cur };
         }
         cur = cur.parent;
       }
@@ -2801,16 +3029,16 @@ class HanukkahApp {
       const hits = raycaster.intersectObjects(getVisibleInteractiveRoots(), true);
       for (const h of hits) {
         if (!isEffectivelyVisible(h.object)) continue;
-        const info = findInteractiveInfo(h.object);
-        if (info) return info;
+        const hit = findInteractiveHit(h.object);
+        if (hit) return hit;
       }
       return null;
     };
 
     this.canvas.addEventListener('pointermove', (e) => {
       if (!this.isLoaded) return;
-      const info = pickInteractiveAt(e.clientX, e.clientY);
-      this.canvas.style.cursor = info ? 'pointer' : 'grab';
+      const hit = pickInteractiveAt(e.clientX, e.clientY);
+      this.canvas.style.cursor = hit ? 'pointer' : 'grab';
     });
 
     this.canvas.addEventListener('pointerdown', (e) => {
@@ -2824,9 +3052,10 @@ class HanukkahApp {
       const dist = Math.hypot(e.clientX - down.x, e.clientY - down.y);
       if (dist > 6) return;
       lastPointerClickTime = performance.now();
-      const info = pickInteractiveAt(e.clientX, e.clientY);
-      if (info) {
-        this.handleInteractiveClick(info);
+      const hit = pickInteractiveAt(e.clientX, e.clientY);
+      if (hit) {
+        this._toastAnchor = { root: hit.root, type: hit.info.type, x: e.clientX, y: e.clientY };
+        this.handleInteractiveClick(hit.info);
       }
     });
 
@@ -2834,9 +3063,10 @@ class HanukkahApp {
     this.canvas.addEventListener('click', (e) => {
       if (!this.isLoaded) return;
       if (performance.now() - lastPointerClickTime < 120) return;
-      const info = pickInteractiveAt(e.clientX, e.clientY);
-      if (info) {
-        this.handleInteractiveClick(info);
+      const hit = pickInteractiveAt(e.clientX, e.clientY);
+      if (hit) {
+        this._toastAnchor = { root: hit.root, type: hit.info.type, x: e.clientX, y: e.clientY };
+        this.handleInteractiveClick(hit.info);
       }
     });
 
@@ -2922,6 +3152,7 @@ class HanukkahApp {
     if (!this.camera || !this.renderer) return;
     this.updateCameraProjection();
     this.renderer.setSize(window.innerWidth, window.innerHeight);
+    this.repositionVisibleToast();
   }
 
   animate() {
@@ -3168,6 +3399,7 @@ class HanukkahApp {
       this.controls.target.lerpVectors(this.camLerp.startTarget, this.camLerp.endTarget, ease);
       if (p >= 1.0) {
         this.camLerp = null;
+        this.repositionVisibleToast();
       }
     }
 
