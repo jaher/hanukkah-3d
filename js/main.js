@@ -104,6 +104,216 @@ function createContactShadowTexture() {
   return tex;
 }
 
+/** Soft porous golden egg-challah interior crumb texture for freshly sliced/bitten challah faces. */
+function createChallahCrumbTexture() {
+  const size = 128;
+  const canvas = document.createElement('canvas');
+  canvas.width = size;
+  canvas.height = size;
+  const ctx = canvas.getContext('2d');
+  ctx.fillStyle = '#f6dfa4';
+  ctx.fillRect(0, 0, size, size);
+  let seed = 5787;
+  const rand = () => {
+    seed = (seed * 1664525 + 1013904223) >>> 0;
+    return seed / 4294967296;
+  };
+  for (let i = 0; i < 420; i++) {
+    const x = rand() * size;
+    const y = rand() * size;
+    const r = 0.8 + rand() * 2.8;
+    const dark = rand() < 0.58;
+    ctx.fillStyle = dark
+      ? `rgba(202, 162, 92, ${0.14 + rand() * 0.22})`
+      : `rgba(255, 246, 214, ${0.22 + rand() * 0.28})`;
+    ctx.beginPath();
+    ctx.ellipse(x, y, r * (0.7 + rand() * 0.7), r * (0.6 + rand() * 0.6), rand() * Math.PI, 0, Math.PI * 2);
+    ctx.fill();
+  }
+  const tex = new THREE.CanvasTexture(canvas);
+  tex.colorSpace = THREE.SRGBColorSpace;
+  tex.wrapS = THREE.RepeatWrapping;
+  tex.wrapT = THREE.RepeatWrapping;
+  return tex;
+}
+
+/**
+ * Exact triangle clip of the 4-strand braided challah loaf geometry keeping x >= cutX,
+ * paired with a watertight outer-silhouette golden crumb cross-section cap facing -X (toward camera).
+ */
+function buildClippedChallahState(srcGeo, cutX, crustMat, crumbMat) {
+  const posAttr = srcGeo.attributes.position;
+  const normAttr = srcGeo.attributes.normal;
+  const uvAttr = srcGeo.attributes.uv;
+  const idxAttr = srcGeo.index;
+
+  const crustPos = [];
+  const crustNorm = [];
+  const crustUv = [];
+  const cutPts = [];
+
+  const readVert = (i) => ({
+    x: posAttr.getX(i),
+    y: posAttr.getY(i),
+    z: posAttr.getZ(i),
+    nx: normAttr ? normAttr.getX(i) : 0,
+    ny: normAttr ? normAttr.getY(i) : 1,
+    nz: normAttr ? normAttr.getZ(i) : 0,
+    u: uvAttr ? uvAttr.getX(i) : 0,
+    v: uvAttr ? uvAttr.getY(i) : 0,
+  });
+
+  const lerpVert = (a, b, t) => {
+    const nx = a.nx + (b.nx - a.nx) * t;
+    const ny = a.ny + (b.ny - a.ny) * t;
+    const nz = a.nz + (b.nz - a.nz) * t;
+    const nl = Math.hypot(nx, ny, nz) || 1;
+    return {
+      x: cutX,
+      y: a.y + (b.y - a.y) * t,
+      z: a.z + (b.z - a.z) * t,
+      nx: nx / nl,
+      ny: ny / nl,
+      nz: nz / nl,
+      u: a.u + (b.u - a.u) * t,
+      v: a.v + (b.v - a.v) * t,
+    };
+  };
+
+  const emitTri = (a, b, c) => {
+    crustPos.push(a.x, a.y, a.z, b.x, b.y, b.z, c.x, c.y, c.z);
+    crustNorm.push(a.nx, a.ny, a.nz, b.nx, b.ny, b.nz, c.nx, c.ny, c.nz);
+    crustUv.push(a.u, a.v, b.u, b.v, c.u, c.v);
+  };
+
+  const triCount = idxAttr ? idxAttr.count / 3 : posAttr.count / 3;
+  for (let t = 0; t < triCount; t++) {
+    const i0 = idxAttr ? idxAttr.getX(t * 3) : t * 3;
+    const i1 = idxAttr ? idxAttr.getX(t * 3 + 1) : t * 3 + 1;
+    const i2 = idxAttr ? idxAttr.getX(t * 3 + 2) : t * 3 + 2;
+    const v0 = readVert(i0);
+    const v1 = readVert(i1);
+    const v2 = readVert(i2);
+    const d0 = v0.x - cutX;
+    const d1 = v1.x - cutX;
+    const d2 = v2.x - cutX;
+    const in0 = d0 >= 0;
+    const in1 = d1 >= 0;
+    const in2 = d2 >= 0;
+    const inCount = (in0 ? 1 : 0) + (in1 ? 1 : 0) + (in2 ? 1 : 0);
+
+    if (inCount === 3) {
+      emitTri(v0, v1, v2);
+    } else if (inCount === 2) {
+      let a, b, c, da, db, dc;
+      if (!in0) { a = v1; b = v2; c = v0; da = d1; db = d2; dc = d0; }
+      else if (!in1) { a = v2; b = v0; c = v1; da = d2; db = d0; dc = d1; }
+      else { a = v0; b = v1; c = v2; da = d0; db = d1; dc = d2; }
+      const p = lerpVert(a, c, da / (da - dc));
+      const q = lerpVert(b, c, db / (db - dc));
+      emitTri(a, b, q);
+      emitTri(a, q, p);
+      cutPts.push([p.y, p.z], [q.y, q.z]);
+    } else if (inCount === 1) {
+      let a, b, c, da, db, dc;
+      if (in0) { a = v0; b = v1; c = v2; da = d0; db = d1; dc = d2; }
+      else if (in1) { a = v1; b = v2; c = v0; da = d1; db = d2; dc = d0; }
+      else { a = v2; b = v0; c = v1; da = d2; db = d0; dc = d1; }
+      const p = lerpVert(a, b, da / (da - db));
+      const q = lerpVert(a, c, da / (da - dc));
+      emitTri(a, p, q);
+      cutPts.push([p.y, p.z], [q.y, q.z]);
+    }
+  }
+
+  const grp = new THREE.Group();
+  const crustGeo = new THREE.BufferGeometry();
+  crustGeo.setAttribute('position', new THREE.Float32BufferAttribute(crustPos, 3));
+  crustGeo.setAttribute('normal', new THREE.Float32BufferAttribute(crustNorm, 3));
+  crustGeo.setAttribute('uv', new THREE.Float32BufferAttribute(crustUv, 2));
+  crustGeo.computeBoundingBox();
+  crustGeo.computeBoundingSphere();
+
+  const crustMesh = new THREE.Mesh(crustGeo, crustMat);
+  crustMesh.castShadow = true;
+  crustMesh.receiveShadow = true;
+  grp.add(crustMesh);
+
+  if (cutPts.length >= 6) {
+    let minY = Infinity, maxY = -Infinity, minZ = Infinity, maxZ = -Infinity;
+    for (const [py, pz] of cutPts) {
+      if (py < minY) minY = py;
+      if (py > maxY) maxY = py;
+      if (pz < minZ) minZ = pz;
+      if (pz > maxZ) maxZ = pz;
+    }
+    const cy = (minY + maxY) * 0.5;
+    const cz = (minZ + maxZ) * 0.5;
+    const BINS = 40;
+    const binR = new Float32Array(BINS);
+    const binY = new Float32Array(BINS);
+    const binZ = new Float32Array(BINS);
+    const binHas = new Uint8Array(BINS);
+
+    for (const [py, pz] of cutPts) {
+      const dy = py - cy;
+      const dz = pz - cz;
+      const r = Math.hypot(dy, dz);
+      const ang = (Math.atan2(dy, dz) + Math.PI * 2) % (Math.PI * 2);
+      const bi = Math.min(BINS - 1, Math.floor((ang / (Math.PI * 2)) * BINS));
+      if (!binHas[bi] || r > binR[bi]) {
+        binHas[bi] = 1;
+        binR[bi] = r;
+        binY[bi] = py;
+        binZ[bi] = pz;
+      }
+    }
+
+    const ring = [];
+    for (let i = 0; i < BINS; i++) {
+      if (binHas[i]) ring.push([binY[i], binZ[i]]);
+    }
+
+    if (ring.length >= 3) {
+      const capPos = [];
+      const capNorm = [];
+      const capUv = [];
+      const scaleY = Math.max(0.02, maxY - minY);
+      const scaleZ = Math.max(0.02, maxZ - minZ);
+      const cxOff = cutX - 0.0018;
+
+      for (let i = 0; i < ring.length; i++) {
+        const [y1, z1] = ring[i];
+        const [y2, z2] = ring[(i + 1) % ring.length];
+        const r1 = cutX - 0.0004 * Math.sin(i * 1.9);
+        const r2 = cutX - 0.0004 * Math.sin(((i + 1) % ring.length) * 1.9);
+        capPos.push(cxOff, cy, cz, r1, y1, z1, r2, y2, z2);
+        capNorm.push(-1, 0, 0, -1, 0, 0, -1, 0, 0);
+        capUv.push(
+          0.5, 0.5,
+          0.5 + (z1 - cz) / scaleZ, 0.5 + (y1 - cy) / scaleY,
+          0.5 + (z2 - cz) / scaleZ, 0.5 + (y2 - cy) / scaleY
+        );
+      }
+
+      const capGeo = new THREE.BufferGeometry();
+      capGeo.setAttribute('position', new THREE.Float32BufferAttribute(capPos, 3));
+      capGeo.setAttribute('normal', new THREE.Float32BufferAttribute(capNorm, 3));
+      capGeo.setAttribute('uv', new THREE.Float32BufferAttribute(capUv, 2));
+      capGeo.computeVertexNormals();
+      capGeo.computeBoundingBox();
+      capGeo.computeBoundingSphere();
+
+      const capMesh = new THREE.Mesh(capGeo, crumbMat);
+      capMesh.castShadow = true;
+      capMesh.receiveShadow = true;
+      grp.add(capMesh);
+    }
+  }
+
+  return grp;
+}
+
 /** Exact tabletop height at world (x, z): embroidered runner surface vs bare walnut wood. */
 function getTableSurfaceY(x, z) {
   const onRunner = Math.abs(x) <= 0.83 && z >= TABLE_Z - 0.185 && z <= TABLE_Z + 0.185;
@@ -463,6 +673,16 @@ class HanukkahApp {
     this.latkeItems = []; // [{ id, mesh, sourCream, applesauce, eaten: false, topping: null }]
     this.latkesRoot = null;
     this.challahRoot = null;
+    this.challahBoardMesh = null;
+    this.challahLoafGroup = null;
+    this.challahStates = [];     // 0 = whole loaf .. 3 = last braided heel (4 = all eaten)
+    this.challahBiteState = 0;   // 0..4
+    this.challahCrumbPieces = [];
+    this.challahCrustMat = null;
+    this.challahCrumbMat = null;
+    this.challahHovered = false;
+    this.challahHoverGlow = 0;
+    this.challahPopTimer = 0;
     this.jamDrips = []; // active oozing strawberry jam tendrils
     this.jamDripMat = null;
     this.kiddushRoot = null;
@@ -520,6 +740,8 @@ class HanukkahApp {
       sipWine: () => this.sipKiddushWine(),
       spinCoin: (idx = 0) => this.spinGeltCoin(idx),
       toggleChallahCover: () => this.toggleChallahCover(),
+      eatChallahBite: () => this.eatChallahBite(),
+      refillChallah: () => this.refillChallahIfEmpty(),
       toggleRebbeSpeech: () => this.toggleRebbeSpeech(),
       stopRebbeSpeech: () => this.stopRebbeSpeech(true),
       toggleCurtain: (idx = 0) => (this.curtainPanels[idx] ? this.curtainPanels[idx].toggle() : null),
@@ -545,6 +767,8 @@ class HanukkahApp {
         latkesRemaining: this.latkeItems.filter((l) => !l.eaten).length,
         challahVisible: Boolean(this.challahRoot && this.challahRoot.visible),
         challahUncovered: this.challahUncovered,
+        challahBiteState: this.challahBiteState,
+        challahHovered: this.challahHovered,
         geltCoinCount: this.geltCoins.length,
         interactiveObjectCount: this.interactiveRegistry.length,
         windowStarRotationY: this.windowStar ? this.windowStar.rotation.y : 0,
@@ -1517,7 +1741,92 @@ class HanukkahApp {
       apronBotY: 0.640,
       floorY: 0.0,
     }, { deferPreSettle: true });
-    this.registerInteractive(challah, 'challah');
+
+    // Separate walnut challah board vs 4-strand braided loaf so cover lifts first and uncovered challah can be hovered & eaten bite-by-bite
+    let challahBoardMesh = null;
+    let challahLoafMesh = null;
+    challah.traverse((obj) => {
+      if (!obj.isMesh || obj === this.challahCloth.mesh) return;
+      const mName = obj.material && obj.material.name ? obj.material.name : '';
+      if (mName.includes('BraidedChallahCrust')) {
+        challahLoafMesh = obj;
+      } else if (mName.includes('ChallahBoardWalnut')) {
+        challahBoardMesh = obj;
+      }
+    });
+
+    if (challahLoafMesh && challahLoafMesh.geometry) {
+      const crustMat = challahLoafMesh.material.clone();
+      crustMat.emissive = new THREE.Color(0xffb448);
+      crustMat.emissiveIntensity = 0.0;
+      challahLoafMesh.material = crustMat;
+      this.challahCrustMat = crustMat;
+
+      const crumbTex = createChallahCrumbTexture();
+      const crumbMat = new THREE.MeshStandardMaterial({
+        name: 'ChallahCrumbInterior',
+        color: new THREE.Color(0xfff4d6),
+        map: crumbTex,
+        roughness: 0.90,
+        metalness: 0.0,
+        emissive: new THREE.Color(0xffb448),
+        emissiveIntensity: 0.0,
+        side: THREE.DoubleSide,
+      });
+      this.challahCrumbMat = crumbMat;
+
+      const loafGroup = new THREE.Group();
+      loafGroup.name = 'Challah_Loaf_Interactive';
+      const parentOfLoaf = challahLoafMesh.parent || challah;
+      loafGroup.position.copy(challahLoafMesh.position);
+      loafGroup.quaternion.copy(challahLoafMesh.quaternion);
+      loafGroup.scale.copy(challahLoafMesh.scale);
+      parentOfLoaf.add(loafGroup);
+
+      challahLoafMesh.position.set(0, 0, 0);
+      challahLoafMesh.quaternion.identity();
+      challahLoafMesh.scale.set(1, 1, 1);
+      loafGroup.add(challahLoafMesh);
+
+      const cutPlanes = [-0.052, 0.002, 0.056];
+      const states = [challahLoafMesh];
+      for (const cx of cutPlanes) {
+        const sliced = buildClippedChallahState(challahLoafMesh.geometry, cx, crustMat, crumbMat);
+        sliced.visible = false;
+        loafGroup.add(sliced);
+        states.push(sliced);
+      }
+
+      this.challahLoafGroup = loafGroup;
+      this.challahStates = states;
+
+      const crumbGeo = new THREE.DodecahedronGeometry(0.0042, 0);
+      const crumbSpots = [
+        [-0.088, -0.018, 1], [-0.072, 0.022, 1], [-0.064, -0.006, 1],
+        [-0.032, 0.028, 2],  [-0.018, -0.024, 2], [-0.044, 0.004, 2], [-0.008, 0.012, 2],
+        [0.022, -0.020, 3],  [0.038, 0.024, 3],   [0.014, 0.002, 3],  [0.048, -0.008, 3],
+        [0.074, 0.016, 4],   [0.086, -0.014, 4],  [0.062, 0.006, 4],
+      ];
+      for (let i = 0; i < crumbSpots.length; i++) {
+        const [cx, cz, minState] = crumbSpots[i];
+        const cm = new THREE.Mesh(crumbGeo, i % 2 === 0 ? crumbMat : crustMat);
+        cm.position.set(cx, 0.0164, cz);
+        cm.scale.set(0.8 + (i % 3) * 0.25, 0.42, 0.75 + ((i + 1) % 3) * 0.22);
+        cm.rotation.set(0.2 * i, 1.1 * i, 0.15 * i);
+        cm.visible = false;
+        challah.add(cm);
+        this.challahCrumbPieces.push({ mesh: cm, minState });
+      }
+
+      this.registerInteractive(this.challahCloth.mesh, 'challah_cover');
+      this.registerInteractive(loafGroup, 'challah_loaf');
+      if (challahBoardMesh) {
+        this.challahBoardMesh = challahBoardMesh;
+        this.registerInteractive(challahBoardMesh, 'challah_board');
+      }
+    } else {
+      this.registerInteractive(challah, 'challah_cover');
+    }
 
     // Hanukkah Matchbox (hollow sleeve + sliding drawer with interior matches + spare candles)
     const candleBox = enableShadows(assets.models.candle_box.scene, 1.05);
@@ -2407,16 +2716,80 @@ class HanukkahApp {
 
   toggleChallahCover() {
     this.challahUncovered = !this.challahUncovered;
+    if (!this.challahUncovered) {
+      this.challahHovered = false;
+    }
     if (this.challahCloth) {
       this.challahCloth.setUncovered(this.challahUncovered);
     }
     this.sfx.playClothRustle();
+    const uncoveredDetail =
+      this.challahBiteState < 4
+        ? 'Hamotzi Lechem Min Ha\'aretz — cloth peels back; click the challah to take a bite, or click the cover to re-drape'
+        : 'Embroidered cover lifted — click the walnut board to serve a fresh braided Shabbat challah';
     this.showActionToast(
-      '🍞',
+      'ח',
       this.challahUncovered ? 'Challah Uncovered' : 'Challah Covered',
       this.challahUncovered
-        ? 'Hamotzi Lechem Min Ha\'aretz — cloth peels back to reveal the braided golden challah'
-        : 'Embroidered challah cover drapes naturally back over the loaf'
+        ? uncoveredDetail
+        : 'Embroidered challah cover drapes naturally back over the loaf',
+      { anchor: { root: this.challahRoot, type: 'challah_cover' } }
+    );
+  }
+
+  eatChallahBite() {
+    if (!this.challahUncovered) {
+      this.toggleChallahCover();
+      return;
+    }
+    if (this.challahBiteState >= 4) {
+      this.refillChallahIfEmpty();
+      return;
+    }
+
+    this.sfx.playBite();
+    this.challahBiteState += 1;
+    this.challahPopTimer = 0.26;
+    if (this.challahBiteState >= 4) {
+      this.challahHovered = false;
+    }
+
+    for (let i = 0; i < this.challahStates.length; i++) {
+      this.challahStates[i].visible = i === this.challahBiteState;
+    }
+    for (const c of this.challahCrumbPieces) {
+      c.mesh.visible = this.challahBiteState >= c.minState;
+    }
+
+    const msgs = [
+      null,
+      ['ח', 'Hamotzi! First Bite of Challah (¾ left)', 'Warm, soft braided Shabbat challah with a golden egg-wash crust — click again for another bite'],
+      ['ח', 'Second Bite of Challah (½ left)', 'Half the braided Shabbat loaf enjoyed — tender golden crumb and rich crust'],
+      ['ח', 'Third Bite — Last Piece!', 'One golden braided heel left on the walnut board'],
+      ['✦', 'Shabbat Challah Enjoyed!', 'Only golden crumbs remain — click the walnut board to serve a fresh braided loaf'],
+    ];
+    const [sym, title, desc] = msgs[this.challahBiteState];
+    this.showActionToast(sym, title, desc, {
+      anchor: { root: this.challahRoot, type: 'challah_loaf' },
+    });
+  }
+
+  refillChallahIfEmpty() {
+    if (this.challahBiteState < 4) return;
+    this.sfx.playChime(1046.5);
+    this.challahBiteState = 0;
+    this.challahPopTimer = 0.28;
+    for (let i = 0; i < this.challahStates.length; i++) {
+      this.challahStates[i].visible = i === 0;
+    }
+    for (const c of this.challahCrumbPieces) {
+      c.mesh.visible = false;
+    }
+    this.showActionToast(
+      'ח',
+      'Fresh Shabbat Challah Served!',
+      'A warm, newly braided golden challah loaf ready for Hamotzi',
+      { anchor: { root: this.challahRoot, type: 'challah_board' } }
     );
   }
 
@@ -2494,7 +2867,20 @@ class HanukkahApp {
         this.sipKiddushWine();
         break;
       case 'challah':
+      case 'challah_cover':
         this.toggleChallahCover();
+        break;
+      case 'challah_loaf':
+        this.eatChallahBite();
+        break;
+      case 'challah_board':
+        if (!this.challahUncovered) {
+          this.toggleChallahCover();
+        } else if (this.challahBiteState >= 4) {
+          this.refillChallahIfEmpty();
+        } else {
+          this.eatChallahBite();
+        }
         break;
       case 'candle':
         this.sfx.playFlameWhoosh(false);
@@ -2781,12 +3167,14 @@ class HanukkahApp {
     if (anchor) {
       const isHanukkiahClick = anchor.type === 'candle' || anchor.type === 'hanukkiah_body';
       const isBroadSurface = anchor.type === 'window_glass' || anchor.type === 'lamps' || anchor.type === 'curtain';
-      // Keep the whole latke plate or sufganiyot platter clear when clicking an individual piece
+      // Keep the whole latke plate, sufganiyot platter, or challah board clear when clicking a piece
       const targetObj =
         anchor.type === 'latke' && this.latkesRoot
           ? this.latkesRoot
           : anchor.type === 'sufganiyah' && this.sufganiyotRoot
           ? this.sufganiyotRoot
+          : (anchor.type === 'challah_loaf' || anchor.type === 'challah_cover' || anchor.type === 'challah_board') && this.challahRoot
+          ? this.challahRoot
           : anchor.root;
       if (isHanukkiahClick && hanRect) {
         targetRect = hanRect;
@@ -3039,6 +3427,16 @@ class HanukkahApp {
       if (!this.isLoaded) return;
       const hit = pickInteractiveAt(e.clientX, e.clientY);
       this.canvas.style.cursor = hit ? 'pointer' : 'grab';
+      this.challahHovered = Boolean(
+        this.challahUncovered &&
+          this.challahBiteState < 4 &&
+          hit &&
+          hit.info.type === 'challah_loaf'
+      );
+    });
+
+    this.canvas.addEventListener('pointerleave', () => {
+      this.challahHovered = false;
     });
 
     this.canvas.addEventListener('pointerdown', (e) => {
@@ -3336,6 +3734,25 @@ class HanukkahApp {
     // Live real-time PhysCloth (jaher/physics-engine) challah cover draping & uncover/re-drape physics (active on Shabbat)
     if (this.challahCloth && this.challahRoot && this.challahRoot.visible) {
       this.challahCloth.update(dt, elapsed);
+    }
+    // Smooth warm hover highlight & bite pop animation on the uncovered Shabbat challah
+    if (this.challahLoafGroup && this.challahRoot && this.challahRoot.visible) {
+      const hoverTarget = this.challahHovered && this.challahUncovered && this.challahBiteState < 4 ? 1.0 : 0.0;
+      this.challahHoverGlow += (hoverTarget - this.challahHoverGlow) * Math.min(1.0, dt * 12.0);
+      if (Math.abs(hoverTarget - this.challahHoverGlow) < 0.002) {
+        this.challahHoverGlow = hoverTarget;
+      }
+      const emissiveGlow = 0.28 * this.challahHoverGlow;
+      if (this.challahCrustMat) this.challahCrustMat.emissiveIntensity = emissiveGlow;
+      if (this.challahCrumbMat) this.challahCrumbMat.emissiveIntensity = emissiveGlow * 0.72;
+
+      let popBoost = 0.0;
+      if (this.challahPopTimer > 0) {
+        this.challahPopTimer = Math.max(0, this.challahPopTimer - dt);
+        popBoost = 0.075 * Math.sin((this.challahPopTimer / 0.26) * Math.PI);
+      }
+      const s = 1.0 + 0.024 * this.challahHoverGlow + popBoost;
+      this.challahLoafGroup.scale.setScalar(s);
     }
     // Star of David wall medallion celebratory shimmer spin
     if (this.starWallSpin > 0 && this.starWallR) {
