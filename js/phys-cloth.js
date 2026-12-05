@@ -44,6 +44,8 @@ export class PhysCloth {
 
     /** @type {Array<{cx:number, cy:number, cz:number, r:number}>} */
     this.spheres = [];
+    /** Optional half-space X cut plane (remaining loaf occupies x >= loafCutX; -Infinity = whole loaf) */
+    this.loafCutX = -Infinity;
     /** Optional oval table board collider { rx, rz, topY } */
     this.ovalBoard = null;
     /**
@@ -646,6 +648,23 @@ export class PhysCloth {
     const minGroundY = this.groundY + margin;
     const board = this.ovalBoard;
 
+    const hasCutPlane = Number.isFinite(this.loafCutX);
+    const cutPlaneX = hasCutPlane ? this.loafCutX - margin : -Infinity;
+    let sphMinX = Infinity;
+    let sphMaxX = -Infinity;
+    let sphMaxY = -Infinity;
+    let sphMaxAbsZ = 0;
+    for (let s = 0; s < nSph; s++) {
+      const sp = spheres[s];
+      const r = sp.r + margin;
+      if (sp.cx - r < sphMinX) sphMinX = sp.cx - r;
+      if (sp.cx + r > sphMaxX) sphMaxX = sp.cx + r;
+      if (sp.cy + r > sphMaxY) sphMaxY = sp.cy + r;
+      const az = Math.abs(sp.cz) + r;
+      if (az > sphMaxAbsZ) sphMaxAbsZ = az;
+    }
+    if (hasCutPlane && cutPlaneX > sphMinX) sphMinX = cutPlaneX;
+
     for (let i = 0; i < N; i++) {
       if (pinned[i]) continue;
       const i3 = i * 3;
@@ -653,19 +672,33 @@ export class PhysCloth {
       let py = pos[i3 + 1];
       let pz = pos[i3 + 2];
 
-      // 1. Bread sphere chain collisions (exact `phys::Cloth::spheres` logic!)
-      for (let s = 0; s < nSph; s++) {
-        const sp = spheres[s];
-        const dx = px - sp.cx;
-        const dy = py - sp.cy;
-        const dz = pz - sp.cz;
-        const r = sp.r + margin;
-        const d2 = dx * dx + dy * dy + dz * dz;
-        if (d2 < r * r && d2 > 1e-12) {
-          const invLen = r / Math.sqrt(d2);
-          px = sp.cx + dx * invLen;
-          py = sp.cy + dy * invLen;
-          pz = sp.cz + dz * invLen;
+      // 1. Bread sphere chain collisions (AABB early-out + clipped to remaining loaf half-space x >= loafCutX!)
+      if (nSph > 0 && px >= sphMinX && px <= sphMaxX && py <= sphMaxY && pz >= -sphMaxAbsZ && pz <= sphMaxAbsZ) {
+        for (let s = 0; s < nSph; s++) {
+          const sp = spheres[s];
+          const dx = px - sp.cx;
+          const dy = py - sp.cy;
+          const dz = pz - sp.cz;
+          const r = sp.r + margin;
+          const d2 = dx * dx + dy * dy + dz * dz;
+          if (d2 < r * r && d2 > 1e-12) {
+            const dist = Math.sqrt(d2);
+            const penSph = r - dist;
+            if (hasCutPlane) {
+              const penCut = px - cutPlaneX;
+              // On the vertical cut face (below the rounded crown shoulder), push straight out -X;
+              // on top of the braided dome & upper cut corner, always push radially up/out so crust never pokes through!
+              const belowShoulder = py < sp.cy + sp.r * 0.30;
+              if (belowShoulder && penCut < penSph) {
+                px = cutPlaneX;
+                continue;
+              }
+            }
+            const invLen = r / dist;
+            px = sp.cx + dx * invLen;
+            py = sp.cy + dy * invLen;
+            pz = sp.cz + dz * invLen;
+          }
         }
       }
 
@@ -1083,27 +1116,9 @@ export class ChallahClothCover {
       };
     }
 
-    // Exact multi-sphere collider matching the 4-strand braided challah loaf in challah.glb!
-    // Loaf spans X in [-0.118, +0.118], resting on walnut board (top Y = 0.015), max height ~0.084
-    const numLoafSpheres = 13;
-    for (let k = 0; k < numLoafSpheres; k++) {
-      const u = (k + 0.5) / numLoafSpheres;
-      const sx = -0.116 + u * 0.232;
-      const env = Math.pow(Math.sin(Math.PI * u), 0.55);
-      // Loaf vertical crown & horizontal half-width along X
-      const loafTop = 0.015 + 0.014 + 0.036 * env + (0.012 + 0.015 * env) * 1.12;
-      const loafHalfW = 0.024 * env + (0.012 + 0.015 * env);
-      const r = Math.max(0.024, (loafTop - 0.015) * 0.62);
-      const cy = loafTop - r;
-      // Central crown sphere + gentle side shoulder spheres where loaf is wide
-      this.cloth.spheres.push({ cx: sx, cy, cz: 0.0, r });
-      if (loafHalfW > r * 0.92) {
-        const sideR = r * 0.78;
-        const zOff = loafHalfW - sideR;
-        this.cloth.spheres.push({ cx: sx, cy: 0.015 + sideR * 0.85, cz: zOff, r: sideR });
-        this.cloth.spheres.push({ cx: sx, cy: 0.015 + sideR * 0.85, cz: -zOff, r: sideR });
-      }
-    }
+    // Exact multi-sphere collider matching the remaining 4-strand braided challah loaf (updates per bite stage 0..4!)
+    this.biteState = 0;
+    this.buildLoafColliders(0);
 
     // Oval carved walnut challah board collider (rx = 0.150, rz = 0.095, topY = 0.015)
     this.cloth.ovalBoard = { rx: 0.150, rz: 0.095, topY: 0.015 };
@@ -1151,6 +1166,62 @@ export class ChallahClothCover {
     this.animMode = 'idle'; // 'idle' | 'uncovering' | 'covering' | 'settling'
     this.animTime = 0;
     this.settleTime = 0;
+  }
+
+  /**
+   * Rebuild the loaf obstacle spheres & cut plane to match the exact remaining challah loaf
+   * for bite stages 0 (whole), 1 (x >= -0.052), 2 (x >= 0.002), 3 (x >= 0.056), 4 (empty board).
+   */
+  buildLoafColliders(biteState = 0) {
+    const clamped = Math.max(0, Math.min(4, Math.round(biteState)));
+    this.biteState = clamped;
+    this.cloth.spheres.length = 0;
+
+    if (clamped >= 4) {
+      // Loaf completely eaten — remove all loaf spheres so cloth drapes flat onto the empty walnut board!
+      this.cloth.loafCutX = Infinity;
+      return;
+    }
+
+    const cutPlanes = [-Infinity, -0.052, 0.002, 0.056];
+    const cutX = cutPlanes[clamped];
+    this.cloth.loafCutX = cutX;
+
+    // Exact 4-strand braided challah envelope (matching build_food_ritual.py) over ONLY the remaining loaf
+    // x in [-0.118, +0.118] (whole loaf) or [cutX + 0.002, +0.118] (bitten loaf). Always includes side-braid
+    // shoulder spheres so re-draping after uncover/refill never clips the braided crust, while
+    // dropping cleanly flat onto the walnut board everywhere bites removed loaf!
+    const xStart = clamped === 0 ? -0.118 : cutX;
+    const xEnd = 0.118;
+    const span = Math.max(0.01, xEnd - xStart);
+    const numSlices = Math.max(6, Math.round(span / 0.014) + 1);
+    for (let k = 0; k < numSlices; k++) {
+      const t = numSlices === 1 ? 0.5 : k / (numSlices - 1);
+      const sx = xStart + t * span;
+      const u = Math.max(0.0, Math.min(1.0, (sx + 0.118) / 0.236));
+      const env = Math.pow(Math.sin(Math.PI * u), 0.55);
+      // True braided tube vertical radius + 7.5 mm discrete-mesh chord clearance (zero crust poke-through at cut corners!)
+      const rStrand = (0.012 + 0.015 * env) * 1.12 + 0.0075;
+      const yCrownTop = 0.015 + 0.014 + 0.034 * env + rStrand;
+      const cyCrown = yCrownTop - rStrand;
+      this.cloth.spheres.push({ cx: sx, cy: cyCrown, cz: 0.0, r: rStrand });
+
+      // Always add left/right braided side-strand spheres so twisted outer strands never poke through
+      const zSide = 0.024 * env;
+      const cySide = 0.015 + 0.014 + 0.034 * env * 0.55;
+      this.cloth.spheres.push({ cx: sx, cy: cySide, cz: zSide, r: rStrand });
+      this.cloth.spheres.push({ cx: sx, cy: cySide, cz: -zSide, r: rStrand });
+    }
+  }
+
+  /** Update cloth collider whenever the challah is bitten or refilled so re-draping matches the remaining loaf. */
+  setBiteState(biteState) {
+    this.buildLoafColliders(biteState);
+    // If the cloth is currently draped over the loaf, immediately wake settling so it conforms under gravity!
+    if (!this.uncovered && this.preSettled && this.animMode === 'idle') {
+      this.animMode = 'settling';
+      this.settleTime = Math.max(this.settleTime, 2.0);
+    }
   }
 
   preSettle(steps = 340) {
@@ -1228,17 +1299,22 @@ export class ChallahClothCover {
     this.settleTime = 0;
     this.animMode = uncover ? 'uncovering' : 'covering';
     this.cloth.unpinAll();
-    // Snapshot current edge positions at gesture start so the lift begins seamlessly with zero jump!
+    // Snapshot both back (row 0) and front (row H-1) edge positions at gesture start so lifts begin seamlessly!
     const W = this.cloth.W;
     const H = this.cloth.H;
-    const edgeRow = uncover ? 0 : H - 1;
-    this._edgeStart = new Float32Array(W * 3);
+    this._backEdgeStart = new Float32Array(W * 3);
+    this._frontEdgeStart = new Float32Array(W * 3);
     for (let x = 0; x < W; x++) {
-      const i3 = (edgeRow * W + x) * 3;
-      this._edgeStart[x * 3] = this.cloth.pos[i3];
-      this._edgeStart[x * 3 + 1] = this.cloth.pos[i3 + 1];
-      this._edgeStart[x * 3 + 2] = this.cloth.pos[i3 + 2];
+      const b3 = x * 3;
+      const f3 = ((H - 1) * W + x) * 3;
+      this._backEdgeStart[x * 3] = this.cloth.pos[b3];
+      this._backEdgeStart[x * 3 + 1] = this.cloth.pos[b3 + 1];
+      this._backEdgeStart[x * 3 + 2] = this.cloth.pos[b3 + 2];
+      this._frontEdgeStart[x * 3] = this.cloth.pos[f3];
+      this._frontEdgeStart[x * 3 + 1] = this.cloth.pos[f3 + 1];
+      this._frontEdgeStart[x * 3 + 2] = this.cloth.pos[f3 + 2];
     }
+    this._edgeStart = uncover ? this._backEdgeStart : this._frontEdgeStart;
   }
 
   update(dt, elapsed) {
@@ -1255,9 +1331,9 @@ export class ChallahClothCover {
       // Restrained, gentle draw-back of the back edge (just 18 cm behind the loaf) so the challah is unveiled
       // gracefully while the cloth stays composed on the back of the table rather than flying off!
       for (let x = 0; x < W; x++) {
-        const sx = this._edgeStart ? this._edgeStart[x * 3] : (x / (W - 1) - 0.5) * this.width;
-        const sy = this._edgeStart ? this._edgeStart[x * 3 + 1] : 0.003;
-        const sz = this._edgeStart ? this._edgeStart[x * 3 + 2] : -this.depth * 0.5;
+        const sx = this._backEdgeStart ? this._backEdgeStart[x * 3] : (x / (W - 1) - 0.5) * this.width;
+        const sy = this._backEdgeStart ? this._backEdgeStart[x * 3 + 1] : 0.003;
+        const sz = this._backEdgeStart ? this._backEdgeStart[x * 3 + 2] : -this.depth * 0.5;
         const tx = (x / (W - 1) - 0.5) * this.width * 0.96;
         const tz = -this.depth * 0.5 - 0.18;
         const lx = sx + (tx - sx) * ease;
@@ -1278,28 +1354,47 @@ export class ChallahClothCover {
 
     if (this.animMode === 'covering') {
       this.animTime += dt;
-      const dur = 0.85;
+      const dur = 0.68;
       const p = Math.min(1.0, this.animTime / dur);
       const ease = p < 0.5 ? 2 * p * p : 1 - Math.pow(-2 * p + 2, 2) / 2;
 
-      // Gentle, restrained lift just clearing the 8.4 cm braided challah crown, settling calmly back over the loaf!
+      // Lift both front and back hems cleanly up and over the braided challah (like placing a cover with two hands),
+      // hovering briefly above the crown with relaxed width slack, then releasing so gravity drapes the cover
+      // straight down onto ONLY the remaining loaf (or flat onto the empty board) with zero tenting or clipping!
+      const hoverY = this.biteState >= 4 ? 0.058 : 0.128;
+      const arcY = (this.biteState >= 4 ? 0.024 : 0.042) * Math.sin(ease * Math.PI);
+      const widthScale = this.biteState >= 4 ? 0.98 : 0.95;
       for (let x = 0; x < W; x++) {
-        const sx = this._edgeStart ? this._edgeStart[x * 3] : (x / (W - 1) - 0.5) * this.width;
-        const sy = this._edgeStart ? this._edgeStart[x * 3 + 1] : 0.004;
-        const sz = this._edgeStart ? this._edgeStart[x * 3 + 2] : -0.02;
-        const tx = (x / (W - 1) - 0.5) * this.width;
-        const tz = this.depth * 0.48;
-        const lx = sx + (tx - sx) * ease;
-        const lz = sz + (tz - sz) * ease;
-        const ly = sy + (0.008 - sy) * ease + 0.102 * Math.sin(ease * Math.PI);
-        this.cloth.setPin(x, H - 1, lx, ly, lz);
+        const tx = (x / (W - 1) - 0.5) * this.width * widthScale;
+
+        const bsx = this._backEdgeStart ? this._backEdgeStart[x * 3] : tx;
+        const bsy = this._backEdgeStart ? this._backEdgeStart[x * 3 + 1] : 0.004;
+        const bsz = this._backEdgeStart ? this._backEdgeStart[x * 3 + 2] : -this.depth * 0.5 - 0.18;
+        const blx = bsx + (tx - bsx) * ease;
+        const blz = bsz + (-this.depth * 0.46 - bsz) * ease;
+        const bly = bsy + (hoverY - bsy) * ease + arcY;
+        this.cloth.setPin(x, 0, blx, bly, blz);
+
+        const fsx = this._frontEdgeStart ? this._frontEdgeStart[x * 3] : tx;
+        const fsy = this._frontEdgeStart ? this._frontEdgeStart[x * 3 + 1] : 0.004;
+        const fsz = this._frontEdgeStart ? this._frontEdgeStart[x * 3 + 2] : -0.02;
+        const flx = fsx + (tx - fsx) * ease;
+        const flz = fsz + (this.depth * 0.46 - fsz) * ease;
+        const fly = fsy + (hoverY - fsy) * ease + arcY;
+        this.cloth.setPin(x, H - 1, flx, fly, flz);
       }
       for (let s = 0; s < 3; s++) this.cloth.step(subDt, 0, 0, 0);
 
       if (p >= 1.0) {
         this.cloth.unpinAll();
+        // Gently damp release momentum so the cloth floats straight down without horizontal overshoot
+        const pos = this.cloth.pos;
+        const prev = this.cloth.prev;
+        for (let i = 0; i < pos.length; i++) {
+          prev[i] = pos[i] - (pos[i] - prev[i]) * 0.25;
+        }
         this.animMode = 'settling';
-        this.settleTime = 1.5;
+        this.settleTime = 2.4;
       }
       this.syncMesh();
       return;

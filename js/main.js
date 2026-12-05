@@ -2760,6 +2760,9 @@ class HanukkahApp {
     for (const c of this.challahCrumbPieces) {
       c.mesh.visible = this.challahBiteState >= c.minState;
     }
+    if (this.challahCloth) {
+      this.challahCloth.setBiteState(this.challahBiteState);
+    }
 
     const msgs = [
       null,
@@ -2784,6 +2787,9 @@ class HanukkahApp {
     }
     for (const c of this.challahCrumbPieces) {
       c.mesh.visible = false;
+    }
+    if (this.challahCloth) {
+      this.challahCloth.setBiteState(0);
     }
     this.showActionToast(
       'ח',
