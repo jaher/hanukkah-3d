@@ -46,7 +46,7 @@ export class GatedAssetLoader {
     }
   }
 
-  async loadAll(onProgress, onAssetLoaded) {
+  async loadAll(onProgress) {
     this.cancel();
     this.controller = new AbortController();
     const { signal } = this.controller;
@@ -145,9 +145,6 @@ export class GatedAssetLoader {
         }
         const gltf = await parseGLBStaggered(buffer);
         results.models[item.key] = gltf;
-        if (onAssetLoaded && !signal.aborted) {
-          onAssetLoaded(item, gltf);
-        }
       } else if (item.type === 'texture') {
         const blob = await resp.blob();
         if (signal.aborted) {
@@ -163,15 +160,9 @@ export class GatedAssetLoader {
         tex.wrapT = item.wrap || THREE.ClampToEdgeWrapping;
         tex.needsUpdate = true;
         results.textures[item.key] = tex;
-        if (onAssetLoaded && !signal.aborted) {
-          onAssetLoaded(item, tex);
-        }
       } else if (item.type === 'json') {
         const data = await resp.json();
         results.json[item.key] = data;
-        if (onAssetLoaded && !signal.aborted) {
-          onAssetLoaded(item, data);
-        }
       }
 
       completed += 1;
