@@ -11,20 +11,20 @@
 
 import * as THREE from 'three';
 import { OrbitControls } from 'three/addons/controls/OrbitControls.js';
-import { GatedAssetLoader } from './asset-loader.js?v=20261205-01';
-import { computeHanukkahNight, getHanukkahSchedule, isShabbatForSelection, resolveHanukkahSeasonYear } from './hanukkah-calendar.js?v=20261205-01';
-import { CandleFlameRig } from './flames.js?v=20261205-01';
-import { createWinterNightExterior } from './winter-window.js?v=20261205-01';
-import { HanukkahMusicPlayer } from './hanukkah-music.js?v=20261205-01';
-import { RoomSoundEffects } from './sfx.js?v=20261205-01';
-import { GeltCoinPhysics } from './coin-physics.js?v=20261205-01';
-import { ChallahClothCover } from './phys-cloth.js?v=20261205-01';
-import { VelvetCurtainPanel } from './curtain-cloth.js?v=20261205-01';
-import { MatchStrikeEffect } from './match-strike.js?v=20261205-01';
-import { MaccabeesStoryBook } from './maccabees-story.js?v=20261205-01';
-import { CandleWaxDripSystem } from './wax-drips.js?v=20261205-01';
+import { GatedAssetLoader } from './asset-loader.js?v=20261205-02';
+import { computeHanukkahNight, getHanukkahSchedule, isShabbatForSelection, resolveHanukkahSeasonYear } from './hanukkah-calendar.js?v=20261205-02';
+import { CandleFlameRig } from './flames.js?v=20261205-02';
+import { createWinterNightExterior } from './winter-window.js?v=20261205-02';
+import { HanukkahMusicPlayer } from './hanukkah-music.js?v=20261205-02';
+import { RoomSoundEffects } from './sfx.js?v=20261205-02';
+import { GeltCoinPhysics } from './coin-physics.js?v=20261205-02';
+import { ChallahClothCover } from './phys-cloth.js?v=20261205-02';
+import { VelvetCurtainPanel } from './curtain-cloth.js?v=20261205-02';
+import { MatchStrikeEffect } from './match-strike.js?v=20261205-02';
+import { MaccabeesStoryBook } from './maccabees-story.js?v=20261205-02';
+import { CandleWaxDripSystem } from './wax-drips.js?v=20261205-02';
 
-const ASSET_VERSION = '20261205-01';
+const ASSET_VERSION = '20261205-02';
 const vUrl = (path) => `${path}?v=${ASSET_VERSION}`;
 
 function yieldMainThread() {
